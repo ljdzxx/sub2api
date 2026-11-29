@@ -64,6 +64,7 @@ def make_config(containers, repo_dir, network=None, commit="ray-local"):
                 "image": "sub2api-ray:slave", "pull_policy": "never",
                 "build": {"context": str(repo_dir), "dockerfile": "Dockerfile", "args": {"COMMIT": commit}},
                 "hostname": "sub2api-ray-slave", "restart": "unless-stopped",
+                "extra_hosts": ["localhost-jucodex=172.17.0.1"],
                 "security_opt": ["no-new-privileges:true"], "stop_grace_period": "60s",
                 "ports": ["0.0.0.0:8081:8080"], "environment": environment,
                 "volumes": ["slave_data:/app/data"], "networks": ["production"],

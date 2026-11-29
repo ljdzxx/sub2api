@@ -246,6 +246,7 @@ def compose_model(state, role, image, directory=None):
     config = {
         "services": {role: {
             "image": image, "pull_policy": "never", "container_name": APP_NAMES[role], "hostname": APP_NAMES[role],
+            "extra_hosts": ["localhost-jucodex=172.17.0.1"],
             "restart": "unless-stopped", "stop_grace_period": "60s", "security_opt": ["no-new-privileges:true"],
             "environment": env, "ports": ["0.0.0.0:" + ("8080" if role == "master" else "8081") + ":8080"],
             "networks": ["original"], "volumes": [data_mount, {"type": "bind", "source": str(directory / "existing-db-guard.sh"),

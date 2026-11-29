@@ -1,5 +1,7 @@
 x-app: &app
   restart: unless-stopped
+  extra_hosts:
+    - "localhost-jucodex=172.17.0.1"
   pull_policy: never
   security_opt:
     - no-new-privileges:true

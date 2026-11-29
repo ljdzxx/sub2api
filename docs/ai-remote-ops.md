@@ -8,6 +8,8 @@
 
 2026-11-18 只读复核：`diag status` 现在同时列出 new-api 和 sub2api，按 `project` 筛选。`diag help` 列出按项目指定容器的语法，例如 `diag inspect sub2api slave`、`diag logs sub2api slave 2`。本次已通过后者读取日志，并通过 `diag sql` 确认连接的是 sub2api 只读数据库。
 
+2026-11-27 09:53（Asia/Shanghai）上游 HTTP/2 故障只读复核：master 健康运行，slave 已退出；站点 Nginx 配置中 `sub2_backend` 指向 `127.0.0.1:8080`（master）。master 镜像 ID 为 `sha256:4e66dfd43be52830af4f144a60edc76f30e6dff30682d31995da9a654dc07108`，镜像创建于 2026-11-25 18:11:10 UTC，容器启动于 18:11:40 UTC，重启次数为 0。SSH、SFTP、只读 SQL 和筛选字段后的 Redis 读取均可用；未改动生产状态。脱敏排查记录见本机 `.codex/production-cache-audit/incident-20261127-goaway.md`。生产目录源码不等同于运行镜像的构建来源证明。
+
 这是现有环境的操作记录。容器状态、镜像、域名路由和业务策略会变化，每次排查须重新读取；不要将历史快照当作实时事实。
 
 ## 1. 快速开始：在本地 Windows PowerShell 执行
