@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
@@ -155,6 +156,61 @@ data: {"error":{"code":429,"message":"Resource has been exhausted (e.g. check qu
 	require.Equal(t, PlatformGemini, events[0].Platform)
 	require.Equal(t, http.StatusTooManyRequests, events[0].UpstreamStatusCode)
 	require.Equal(t, "upstream-req-1", events[0].UpstreamRequestID)
+}
+
+func TestGeminiForwardNative_UpstreamCommentsWithAPIKey(t *testing.T) {
+	const eol = "\r\n"
+	const first = `data: {"candidates":[{"content":{"parts":[{"text":": not a comment"}]}}]}`
+	const last = `data: {"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"cachedContentTokenCount":6,"candidatesTokenCount":3}}`
+	const stream = ": heartbeat" + eol + eol + first + eol + ": inline" + eol + eol + last + eol + eol + ": trailing"
+	for _, tc := range []struct {
+		name, sdk string
+		enabled   bool
+	}{
+		{"cli", "google-genai-sdk/1.30.0 gl-node/v24", false},
+		{"cli_with_policy", "google-genai-sdk/1.30.0 gl-node/v24", true},
+		{"modern_sdk", "google-genai-sdk/1.32.0 gl-node/v24", false},
+		{"no_sdk_header", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newGeminiSignalService("text/event-stream", stream)
+			c, rec := newGeminiNativeTestContext(t)
+			if tc.sdk != "" {
+				c.Request.Header.Set("X-Goog-Api-Client", tc.sdk)
+			}
+			account := geminiSignalTestAccount()
+			account.Extra = map[string]any{GeminiUsagePolicyExtraKey: map[string]any{"enabled": tc.enabled, "deduction_percent": 20}}
+			result, err := svc.ForwardNative(context.Background(), c, account, "gemini-4-neon", "streamGenerateContent", true, geminiSignalTestRequest())
+			require.NoError(t, err)
+			want := eol + first + eol + eol + last + eol + eol
+			cache := 6
+			if tc.enabled {
+				want = strings.Replace(want, `"cachedContentTokenCount":6`, `"cachedContentTokenCount":4`, 1)
+				cache = 4
+			}
+			require.Equal(t, want, rec.Body.String())
+			require.Equal(t, cache, result.Usage.CacheReadInputTokens)
+			require.Equal(t, 3, result.Usage.OutputTokens)
+		})
+	}
+}
+
+func TestGeminiNativeServiceAccountKeepsClientSpecificCommentHandling(t *testing.T) {
+	const data = "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n"
+	const stream = ": heartbeat\n\n" + data
+	for _, tc := range []struct{ sdk, want string }{
+		{"", stream},
+		{"google-genai-sdk/1.30.0 gl-node/v24", "\n" + data},
+	} {
+		svc := &GeminiMessagesCompatService{}
+		c, rec := newGeminiNativeTestContext(t)
+		c.Request.Header.Set("X-Goog-Api-Client", tc.sdk)
+		resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(stream))}
+		account := &Account{Platform: PlatformGemini, Type: AccountTypeServiceAccount}
+		_, err := svc.handleNativeStreamingResponse(c, resp, time.Now(), false, account, "")
+		require.NoError(t, err)
+		require.Equal(t, tc.want, rec.Body.String())
+	}
 }
 
 func TestGeminiForwardNative_StreamPromptBlockedMarksContentPolicy(t *testing.T) {
@@ -407,19 +463,19 @@ func TestGeminiForwardNative_StreamNonSSEEmptyBodyIsEmpty(t *testing.T) {
 
 func TestGeminiForwardNative_StreamWithoutDataEventsIsEmpty(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for name, body := range map[string]string{
-		"keepalive comments only": ": keepalive\n\n: keepalive\n\n",
-		"done marker only":        "data: [DONE]\n\n",
-		"blank data only":         "data: \n\n",
-		"whitespace only":         "\n\n   \n",
+	for name, tc := range map[string]struct{ body, want string }{
+		"keepalive comments only": {": keepalive\n\n: keepalive\n\n", "\n\n"},
+		"done marker only":        {"data: [DONE]\n\n", "data: [DONE]\n\n"},
+		"blank data only":         {"data: \n\n", "data: \n\n"},
+		"whitespace only":         {"\n\n   \n", "\n\n   \n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			svc := newGeminiSignalService("text/event-stream", body)
+			svc := newGeminiSignalService("text/event-stream", tc.body)
 			c, rec := newGeminiNativeTestContext(t)
 			_, err := svc.ForwardNative(context.Background(), c, geminiSignalTestAccount(),
 				"gemini-3.7-flash", "streamGenerateContent", true, geminiSignalTestRequest())
 			require.NoError(t, err)
-			require.Equal(t, body, rec.Body.String())
+			require.Equal(t, tc.want, rec.Body.String())
 			streamErrs := GetOpsStreamErrors(c)
 			require.Len(t, streamErrs, 1)
 			require.Equal(t, geminiSignalEmptyStreamReason, streamErrs[0].Code)

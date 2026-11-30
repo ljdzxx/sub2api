@@ -2930,6 +2930,8 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 	var best geminiResponseSignal
 	sawDataEvent := false
 	fallback := &geminiSSEFallbackBody{}
+	geminiAPIKey := account != nil && account.Platform == PlatformGemini && account.Type == AccountTypeAPIKey
+	rejectComments := geminiAPIKey || downstreamRejectsSSEComments(c)
 	clientDisconnect := false
 	finished := false
 
@@ -2992,7 +2994,8 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 					}
 					flusher.Flush()
 				}
-			} else {
+			} else if !rejectComments || !strings.HasPrefix(trimmed, ":") {
+				// Keep empty lines: they may terminate a data event containing a comment.
 				if !sawDataEvent {
 					fallback.AddLine(trimmed)
 				}
