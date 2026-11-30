@@ -1,0 +1,45 @@
+services:
+  hz-sub2api:
+    container_name: hz-sub2api
+    image: hz-sub2api:main
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${HOST_PORT:?}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - postgres
+    volumes:
+      - data:/app/data
+    environment:
+      AUTO_SETUP: "true"
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      DATABASE_HOST: ${POSTGRES_CONTAINER:?}
+      DATABASE_PORT: ${DATABASE_PORT:?}
+      DATABASE_USER: ${POSTGRES_USER:?}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?}
+      DATABASE_DBNAME: ${POSTGRES_DB:?}
+      DATABASE_SSLMODE: disable
+      REDIS_HOST: ${REDIS_HOST:?}
+      REDIS_PORT: ${REDIS_PORT:?}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      REDIS_DB: ${REDIS_DB:?}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?}
+      TZ: Asia/Shanghai
+
+networks:
+  postgres:
+    external: true
+    name: ${POSTGRES_NETWORK:?}
+
+volumes:
+  data:
