@@ -2268,6 +2268,7 @@
         </div>
       </div>
 
+      <GeminiUsagePolicyField v-if="account?.platform === 'gemini' && account.type === 'apikey'" v-model="geminiPolicy" />
       <OpenAIExperimentalUsagePolicyField
         v-if="account?.platform === 'openai' && account?.type === 'apikey'"
         v-model:enabled="openAIExperimentalFeaturesEnabled"
@@ -3471,6 +3472,8 @@ import { OPENAI_FAULT_FALLBACK_ONLY, DEFAULT_FAULT_FALLBACK_STATUS_CODES, format
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import OpenAIExperimentalUsagePolicyField from '@/components/account/OpenAIExperimentalUsagePolicyField.vue'
+import GeminiUsagePolicyField from './GeminiUsagePolicyField.vue'
+import { geminiPolicyKey, geminiUsagePolicy, validGeminiUsagePolicy } from './geminiUsagePolicy'
 import {
   cloneOpenAINormalInputCacheRules,
   validateOpenAIExperimentalUsagePolicy
@@ -4242,6 +4245,7 @@ const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
 const openAIImagesUrlToB64JsonEnabled = ref(false)
 const openAIExperimentalFeaturesEnabled = ref(false)
+const geminiPolicy = ref(geminiUsagePolicy())
 const openAINormalInputCacheRules = ref<OpenAINormalInputCacheRule[]>([])
 const openAIImageSizeTiers = ref<OpenAIImageSizeTier[]>([...OPENAI_IMAGE_SIZE_TIERS])
 const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>(['chat_completions', 'embeddings'])
@@ -4745,6 +4749,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 	upstreamRequestIdHeader.value = readUpstreamRequestIdHeader(extra)
 	openAIImagesUrlToB64JsonEnabled.value = extra?.images_url_to_b64_json === true
 	openAIExperimentalFeaturesEnabled.value = newAccount.openai_experimental_features_enabled === true
+  geminiPolicy.value = geminiUsagePolicy(extra)
 	openAINormalInputCacheRules.value = cloneOpenAINormalInputCacheRules(newAccount.openai_normal_input_cache_rules)
 	openAIImageSizeTiers.value = readOpenAIImageSizeTiers(extra)
 	autoPause5hThreshold.value = typeof extra?.auto_pause_5h_threshold === 'number' ? extra.auto_pause_5h_threshold * 100 : null
@@ -5723,6 +5728,14 @@ const persistGrokMediaEligibility = async (accountID: number, updatedAccount: Ac
 }
 
 const submitUpdateAccount = async (accountID: number, updatePayload: Record<string, unknown>) => {
+  if (props.account?.platform === 'gemini' && props.account.type === 'apikey') {
+    if (!validGeminiUsagePolicy(geminiPolicy.value)) {
+      appStore.showError(t('admin.accounts.gemini.usagePolicy.invalid'))
+      return
+    }
+    const extra = (updatePayload.extra ?? props.account.extra) as Record<string, unknown> | undefined
+    updatePayload = { ...updatePayload, extra: { ...extra, [geminiPolicyKey]: { ...geminiPolicy.value } } }
+  }
   if (props.account?.platform === 'openai' && props.account.type === 'apikey') {
     const policyError = validateOpenAIExperimentalUsagePolicy(
       openAIExperimentalFeaturesEnabled.value,

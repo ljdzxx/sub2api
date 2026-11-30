@@ -332,6 +332,25 @@ function mountModal(account = buildAccount(), renderGroupSelector = false, group
 }
 
 describe('EditAccountModal', () => {
+  it('loads and updates the Gemini account policy without losing other settings', async () => {
+    const account = { ...buildAccount(), platform: 'gemini', extra: {
+      unrelated: 'keep', gemini_experimental_usage_policy: { enabled: true, deduction_below_percent: 74.25, amplification_probability_percent: 20.01 }
+    } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    const threshold = wrapper.get<HTMLInputElement>('[data-testid="gemini-usage-policy"] [name="deduction_below_percent"]')
+    expect(threshold.element.value).toBe('74.25')
+    await threshold.setValue('0')
+    const probability = wrapper.get<HTMLInputElement>('[name="amplification_probability_percent"]')
+    expect(probability.element.value).toBe('20.01')
+    await probability.setValue('0')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).toMatchObject({
+      unrelated: 'keep', gemini_experimental_usage_policy: { enabled: true, deduction_below_percent: 0, amplification_probability_percent: 0 }
+    })
+    wrapper.unmount()
+  })
   beforeEach(() => {
     authIsSimpleMode.value = true
   })

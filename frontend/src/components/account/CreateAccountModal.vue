@@ -3688,6 +3688,7 @@
         </div>
       </div>
 
+      <GeminiUsagePolicyField v-if="form.platform === 'gemini' && accountCategory === 'apikey'" v-model="geminiPolicy" />
       <OpenAIExperimentalUsagePolicyField
         v-if="form.platform === 'openai' && accountCategory === 'apikey'"
         v-model:enabled="openAIExperimentalFeaturesEnabled"
@@ -4218,6 +4219,8 @@ import { DEFAULT_FAULT_FALLBACK_STATUS_CODES, parseFaultFallbackStatusCodes, par
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
 import OpenAIExperimentalUsagePolicyField from '@/components/account/OpenAIExperimentalUsagePolicyField.vue'
+import GeminiUsagePolicyField from './GeminiUsagePolicyField.vue'
+import { geminiPolicyKey, geminiUsagePolicy, validGeminiUsagePolicy } from './geminiUsagePolicy'
 import {
   cloneOpenAINormalInputCacheRules,
   validateOpenAIExperimentalUsagePolicy
@@ -4811,6 +4814,7 @@ const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
 const openAIImagesUrlToB64JsonEnabled = ref(false)
 const openAIExperimentalFeaturesEnabled = ref(false)
+const geminiPolicy = ref(geminiUsagePolicy())
 const openAINormalInputCacheRules = ref<OpenAINormalInputCacheRule[]>([])
 const openAIImageSizeTiers = ref<OpenAIImageSizeTier[]>([...OPENAI_IMAGE_SIZE_TIERS])
 const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>(['chat_completions', 'embeddings'])
@@ -5776,6 +5780,7 @@ const resetForm = () => {
   headerOverrideRows.value = []
   openAIImagesUrlToB64JsonEnabled.value = false
   openAIExperimentalFeaturesEnabled.value = false
+  geminiPolicy.value = geminiUsagePolicy()
   openAINormalInputCacheRules.value = []
   openAIImageSizeTiers.value = [...OPENAI_IMAGE_SIZE_TIERS]
   grokOAuthCustomBaseUrlEnabled.value = false
@@ -5973,6 +5978,13 @@ const buildAnthropicExtra = (base?: Record<string, unknown>): Record<string, unk
 
 // Helper function to create account with mixed channel warning handling
 const doCreateAccount = async (payload: CreateAccountRequest) => {
+  if (payload.platform === 'gemini' && payload.type === 'apikey') {
+    if (!validGeminiUsagePolicy(geminiPolicy.value)) {
+      appStore.showError(t('admin.accounts.gemini.usagePolicy.invalid'))
+      return
+    }
+    payload = { ...payload, extra: { ...payload.extra, [geminiPolicyKey]: { ...geminiPolicy.value } } }
+  }
   if (payload.platform === 'openai' && payload.type === 'apikey') {
     const policyError = validateOpenAIExperimentalUsagePolicy(
       openAIExperimentalFeaturesEnabled.value,

@@ -994,6 +994,27 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 })
 
 describe('CreateAccountModal gemini explicit cache upstream switch', () => {
+  it('creates a Gemini API key with an opt-in usage policy', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Gemini')
+    expect(wrapper.find('[data-testid="gemini-usage-policy"]').exists()).toBe(false)
+    await selectButtonByText(wrapper, 'admin.accounts.gemini.accountType.apiKeyTitle')
+    const section = wrapper.get('[data-testid="gemini-usage-policy"]')
+    await section.get('button').trigger('click')
+    expect(section.get<HTMLInputElement>('[name="deduction_below_percent"]').element.value).toBe('100')
+    await section.get('[name="deduction_percent"]').setValue('15.25')
+    await section.get('[name="deduction_below_percent"]').setValue('80')
+    const probability = section.get<HTMLInputElement>('[name="amplification_probability_percent"]')
+    expect(probability.element.value).toBe('0')
+    await probability.setValue('12.34')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Gemini policy')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.extra?.gemini_experimental_usage_policy)
+      .toMatchObject({ enabled: true, deduction_percent: 15.25, deduction_below_percent: 80, amplification_probability_percent: 12.34 })
+    wrapper.unmount()
+  })
   beforeEach(() => {
     authIsSimpleMode.value = true
     createAccountMock.mockReset().mockResolvedValue({ id: 43, platform: 'gemini', type: 'apikey' })

@@ -792,7 +792,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
 	// 用于粘性会话切换时的特殊计费处理
-	if input.ForceCacheBilling && result.Usage.InputTokens > 0 {
+	if input.ForceCacheBilling && result.GeminiCacheAdjustment == nil && result.Usage.InputTokens > 0 {
 		logger.LegacyPrintf("service.gateway", "force_cache_billing: %d input_tokens → cache_read_input_tokens (account=%d)",
 			result.Usage.InputTokens, account.ID)
 		result.Usage.CacheReadInputTokens += result.Usage.InputTokens
@@ -833,10 +833,10 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			responseCost := s.calculateRecordUsageCost(ctx, result, apiKey, responseModel, multiplier, imageMultiplier, pricingAt)
 			baselineChannelPriced := s.resolveChannelPricing(ctx, billingModel, apiKey) != nil
 			if responseModelBillingAdoptable(cost, responseCost, baselineChannelPriced, responseChannelPriced) {
-				// billingModel 到此为止只是定价查表的入参，后续流程只消费 cost，
-				// 因此这里不改写它，改由日志记录实际生效的计费基准。
+				// Price the original Gemini usage against the same adopted model.
 				logResponseModelBillingApplied("service.gateway", account, result.RequestID, billingModel, responseModel, cost, responseCost)
 				cost = responseCost
+				billingModel = responseModel
 			}
 		}
 	}
@@ -853,6 +853,21 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
 		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
 
+	accountUsage := result.Usage
+	accountTotal := cost.TotalCost
+	var upstreamTotalCost *float64
+	if adj := result.GeminiCacheAdjustment; adj != nil {
+		accountUsage.InputTokens = saturatingAddNonNegative(adj.Raw.InputTokens-adj.Raw.CacheReadInputTokens, adj.Gemini.ToolUsePromptTokens)
+		accountUsage.CacheReadInputTokens = adj.Raw.CacheReadInputTokens
+		rawResult := *result
+		rawResult.Usage = accountUsage
+		accountTotal = s.calculateRecordUsageCost(ctx, &rawResult, apiKey, billingModel, multiplier, imageMultiplier, pricingAt).TotalCost
+		upstreamTotalCost = &accountTotal
+		audit := *adj
+		audit.UpstreamCost = accountTotal
+		usageLog.CacheReadAdjustment = &audit
+	}
+
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）。纯存储费不是一次模型请求，
 	// 账号统计成本回落 total_cost（官方存储价）。
 	if apiKey.GroupID != nil && !isCacheStorageOnlyResult(result) {
@@ -860,11 +875,14 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 			account.ID, *apiKey.GroupID, result.UpstreamModel, result.Model,
 			// Anthropic's input_tokens excludes cache_read and cache_creation (billed separately);
 			// OpenAI gateway uses actualInputTokens which also excludes cache_read for the same reason.
-			result.Usage.billingUsageTokens(),
-			cost.TotalCost-cacheStorageCost, pricingAt,
+			accountUsage.billingUsageTokens(),
+			accountTotal-cacheStorageCost, pricingAt,
 			accountStatsLongContextPricingEnabled(nil), result.upstreamPriceFactor(),
 		)
 		addCacheStorageToAccountStatsCost(usageLog, cacheStorageCost)
+	}
+	if upstreamTotalCost != nil && usageLog.AccountStatsCost == nil {
+		usageLog.AccountStatsCost = upstreamTotalCost
 	}
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
@@ -888,6 +906,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	requestID := usageLog.RequestID
 	_, billingErr := applyUsageBilling(ctx, requestID, usageLog, &postUsageBillingParams{
 		Cost:                       cost,
+		UpstreamTotalCost:          upstreamTotalCost,
 		User:                       user,
 		APIKey:                     apiKey,
 		Account:                    account,

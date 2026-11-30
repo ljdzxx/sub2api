@@ -419,6 +419,9 @@ func normalizeOpenAILongContextBillingUpdateExtra(account *Account, input *Updat
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
+	if _, err := readGeminiUsagePolicy(input.Platform, input.Type, accountExtra); err != nil {
+		return nil, err
+	}
 	if err := validateOpenAIAccountUsagePolicy(input.Platform, input.Type, input.OpenAIExperimentalFeaturesEnabled, input.OpenAINormalInputCacheRules); err != nil {
 		return nil, err
 	}
@@ -641,6 +644,19 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			effectiveType = input.Type
 		}
 		normalizedExtra = preserveOpenAIFaultFallbackExtra(account, normalizedExtra)
+		if account.Platform == PlatformGemini && effectiveType == AccountTypeAPIKey {
+			if old, exists := account.Extra[GeminiUsagePolicyExtraKey]; exists {
+				if _, supplied := normalizedExtra[GeminiUsagePolicyExtraKey]; !supplied {
+					if normalizedExtra == nil {
+						normalizedExtra = make(map[string]any)
+					}
+					normalizedExtra[GeminiUsagePolicyExtraKey] = old
+				}
+			}
+		}
+		if _, err := readGeminiUsagePolicy(account.Platform, effectiveType, normalizedExtra); err != nil {
+			return nil, err
+		}
 		if err := validateOpenAIFaultFallbackExtra(account.Platform, effectiveType, normalizedExtra); err != nil {
 			return nil, err
 		}
@@ -1079,7 +1095,8 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 
 	// 预取所有目标账号，供凭据守卫/代理守卫/混合渠道检查共用，避免多次 DB 查询。
 	var cachedTargets []*Account
-	if len(input.Credentials) > 0 || input.ProxyID != nil || needMixedChannelCheck || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil {
+	_, updatesGeminiPolicy := input.Extra[GeminiUsagePolicyExtraKey]
+	if len(input.Credentials) > 0 || input.ProxyID != nil || needMixedChannelCheck || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil || updatesGeminiPolicy {
 		loaded, err := s.accountRepo.GetByIDs(ctx, input.AccountIDs)
 		if err != nil {
 			return nil, err
@@ -1089,6 +1106,11 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	targetsByID := make(map[int64]*Account, len(cachedTargets))
 	for _, account := range cachedTargets {
 		if account != nil {
+			if updatesGeminiPolicy {
+				if _, err := readGeminiUsagePolicy(account.Platform, account.Type, input.Extra); err != nil {
+					return nil, err
+				}
+			}
 			targetsByID[account.ID] = account
 		}
 	}

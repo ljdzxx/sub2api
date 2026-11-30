@@ -161,9 +161,20 @@
         <template #cell-tokens="{ row }">
           <details v-if="props.showCacheReadAudit && row.cache_read_adjustment" class="mb-1 text-xs text-gray-500" data-testid="cache-read-adjustment">
             <summary class="cursor-pointer">{{ t('admin.groups.cacheReadDeduction.audit') }}</summary>
-            <div>{{ t('admin.groups.cacheReadDeduction.raw') }}: {{ row.cache_read_adjustment.raw.cache_read_input_tokens ?? 0 }}</div>
+            <div>{{ t('admin.groups.cacheReadDeduction.raw') }}: {{ row.cache_read_adjustment.gemini?.cached_tokens_reported === false ? t('admin.accounts.gemini.usagePolicy.unreported') : (row.cache_read_adjustment.raw.cache_read_input_tokens ?? 0) }}</div>
+            <template v-if="row.cache_read_adjustment.gemini">
+              <div v-if="row.cache_read_adjustment.amplification_percent && row.cache_read_adjustment.gemini.amplification_selection">
+                {{ t('admin.accounts.gemini.usagePolicy.probability') }}: {{ row.cache_read_adjustment.gemini.amplification_selection.probability_percent }}%
+                ({{ t(row.cache_read_adjustment.gemini.amplification_selection.hit ? 'admin.accounts.gemini.usagePolicy.probabilityHit' : 'admin.accounts.gemini.usagePolicy.probabilityMiss') }})
+              </div>
+              <div>{{ t('admin.accounts.gemini.usagePolicy.rate') }}: {{ row.cache_read_adjustment.gemini.cached_tokens_reported && row.cache_read_adjustment.raw.input_tokens > 0 ? ((row.cache_read_adjustment.raw.cache_read_input_tokens ?? 0) * 100 / row.cache_read_adjustment.raw.input_tokens).toFixed(2) + '%' : '—' }}</div>
+              <div>{{ t('admin.accounts.gemini.usagePolicy.below') }}: {{ row.cache_read_adjustment.gemini.deduction_below_percent }}%</div>
+              <div>{{ t(row.cache_read_adjustment.gemini.deduction_triggered ? 'admin.accounts.gemini.usagePolicy.triggered' : 'admin.accounts.gemini.usagePolicy.skipped') }}</div>
+              <div>{{ t('admin.accounts.gemini.usagePolicy.effectiveInput') }}: {{ row.cache_read_adjustment.effective.input_tokens + (row.cache_read_adjustment.gemini.tool_use_prompt_tokens ?? 0) }}</div>
+              <div v-if="row.cache_read_adjustment.gemini.tool_use_prompt_tokens">{{ t('admin.accounts.gemini.usagePolicy.toolPrompt') }}: {{ row.cache_read_adjustment.gemini.tool_use_prompt_tokens }}</div>
+            </template>
             <div>{{ t('admin.groups.cacheReadDeduction.effective') }}: {{ row.cache_read_tokens }}</div>
-            <div>{{ t('admin.groups.cacheReadDeduction.totalInput') }}: {{ row.cache_read_adjustment.raw.input_tokens }}</div>
+            <div>{{ t('admin.groups.cacheReadDeduction.totalInput') }}: {{ row.cache_read_adjustment.raw.input_tokens + (row.cache_read_adjustment.gemini?.tool_use_prompt_tokens ?? 0) }}</div>
             <div v-if="row.cache_read_adjustment.percent > 0">{{ t('admin.groups.cacheReadDeduction.title') }}: {{ row.cache_read_adjustment.percent }}</div>
             <div v-if="(row.cache_read_adjustment.amplification_percent ?? 0) > 0">{{ t('admin.groups.cacheReadDeduction.amplificationTitle') }}: {{ row.cache_read_adjustment.amplification_percent }}</div>
             <div v-if="(row.cache_read_adjustment.amplification_percent ?? 0) > 0">{{ t('admin.groups.cacheReadDeduction.amplificationThreshold') }}: {{ row.cache_read_adjustment.amplification_min_input_tokens ?? 0 }}</div>

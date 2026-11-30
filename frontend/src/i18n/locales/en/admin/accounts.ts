@@ -1559,6 +1559,24 @@ export default {
                 },      // Gemini specific (platform-wide)
       gemini: {
         helpButton: 'Help',
+        usagePolicy: {
+          title: 'Gemini experimental feature policy',
+          probability: 'Cache read amplification probability (%)',
+          probabilityHint: 'Sample once per request and reuse the result across stream events. 0% disables amplification. At 100%, every request meeting the input threshold qualifies.',
+          probabilityHit: 'Selected',
+          probabilityMiss: 'Not selected',
+          modelHint: 'Return the originally requested model in native modelVersion and compatible model fields. Audit and pricing retain the upstream model.',
+          below: 'Apply deduction when the original cache hit rate is below (%)',
+          belowHint: 'Only rates strictly below the threshold qualify. 100 skips full hits. 0 disables deduction. Missing cache counts skip deduction.',
+          amplifyHint: 'Add a percentage of original prompt tokens to both cache reads and total input, including when cache reads are unreported.',
+          invalid: 'Percentages must be 0–100 with up to two decimals. Minimum input must be a nonnegative integer.',
+          unreported: 'Unreported by upstream',
+          rate: 'Original hit rate',
+          triggered: 'Deduction triggered',
+          skipped: 'Deduction skipped',
+          effectiveInput: 'Effective total input',
+          toolPrompt: 'Of which tool prompt tokens'
+        },
         helpDialog: {
           title: 'Gemini Usage Guide',
           apiKeySection: 'API Key Links'

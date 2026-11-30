@@ -1536,6 +1536,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 	}
 	keys := []string{
 		service.OpenAIFaultFallbackOnlyExtraKey,
+		service.GeminiUsagePolicyExtraKey,
 		service.OpenAIFaultFallbackStatusCodesExtraKey,
 		service.OpenAIFaultFallbackKeywordsExtraKey,
 		service.OpenAIFaultFallbackMatchModeExtraKey,

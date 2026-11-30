@@ -1941,6 +1941,13 @@ export interface UsageLogAccountSummary {
 }
 
 export interface CacheReadAdjustment {
+  gemini?: {
+    cached_tokens_reported: boolean
+    deduction_below_percent: number
+    deduction_triggered: boolean
+    tool_use_prompt_tokens?: number
+    amplification_selection?: { probability_percent: number; hit: boolean }
+  }
   version: number
   percent: number
   amplification_percent?: number

@@ -1661,6 +1661,24 @@ export default {
       // Gemini specific (platform-wide)
       gemini: {
         helpButton: '使用帮助',
+        usagePolicy: {
+          title: 'Gemini 实验性功能策略',
+          probability: '读缓存放大概率（%）',
+          probabilityHint: '每笔请求抽取一次，所有流式事件复用同一结果。0% 不放大，100% 必定命中；命中后仍须满足总输入门槛。',
+          probabilityHit: '已命中',
+          probabilityMiss: '未命中',
+          modelHint: 'Gemini 原生响应的 modelVersion 和兼容协议的 model 使用客户端原始请求模型。审计和计费保留真实上游模型。',
+          below: '扣减激活门槛：原始缓存命中率小于（%）',
+          belowHint: '严格小于才扣减。100 表示跳过完全命中，0 表示不扣减。上游未报告读缓存时跳过扣减。',
+          amplifyHint: '按原始提示 token 数放大读缓存和总输入。上游未报告缓存时仍可放大。',
+          invalid: '百分比须为 0–100，最多两位小数；总输入门槛须为非负整数。',
+          unreported: '上游未报告',
+          rate: '原始命中率',
+          triggered: '扣减已触发',
+          skipped: '扣减未触发',
+          effectiveInput: '应计总输入',
+          toolPrompt: '其中工具提示 Tokens'
+        },
         helpDialog: {
           title: 'Gemini 使用指南',
           apiKeySection: 'API Key 相关链接'

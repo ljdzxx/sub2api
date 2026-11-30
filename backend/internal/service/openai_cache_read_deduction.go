@@ -10,6 +10,7 @@ import (
 // CacheReadAdjustment is persisted for admin audit only. Public usage DTOs must
 // never embed it. Raw contains total input, including both cache buckets.
 type CacheReadAdjustment struct {
+	Gemini                      *GeminiCacheReadAudit            `json:"gemini,omitempty"`
 	Version                     int                              `json:"version"`
 	Percent                     float64                          `json:"percent"`
 	AmplificationPercent        float64                          `json:"amplification_percent,omitempty"`

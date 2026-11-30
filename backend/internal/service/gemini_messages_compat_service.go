@@ -547,6 +547,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 	}
 
 	originalModel := req.Model
+	policy := beginGeminiUsagePolicy(c, account, originalModel)
 	mappedModel := req.Model
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
 		mappedModel = account.GetMappedModel(req.Model)
@@ -1024,7 +1025,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 	clientDisconnect := false
 	streamFinished := false
 	if req.Stream {
-		streamRes, err := s.handleStreamingResponse(c, resp, startTime, originalModel)
+		streamRes, err := s.handleStreamingResponse(c, resp, startTime, policy.clientModel)
 		if err != nil {
 			return nil, err
 		}
@@ -1048,7 +1049,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 				usage = usageObj
 			}
 		} else {
-			usage, err = s.handleNonStreamingResponse(c, resp, originalModel)
+			usage, err = s.handleNonStreamingResponse(c, resp, policy.clientModel)
 			if err != nil {
 				return nil, err
 			}
@@ -1073,6 +1074,7 @@ func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Contex
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		Stream:                        req.Stream,
+		GeminiCacheAdjustment:         policy.adjustment,
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  firstTokenMs,
 		ReasoningEffort:               extractGeminiReasoningEffortFromBody(geminiReq),
@@ -1119,6 +1121,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	default:
 		return nil, s.writeGoogleError(c, http.StatusNotFound, "Unsupported action: "+action)
 	}
+	policy := beginGeminiUsagePolicy(c, account, originalModel)
 
 	// Some Gemini upstreams validate tool call parts strictly; ensure any `functionCall` part includes a
 	// `thoughtSignature` to avoid frequent INVALID_ARGUMENT 400s.
@@ -1615,6 +1618,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		Stream:                        stream,
 		ReasoningEffort:               extractGeminiReasoningEffortFromBody(body),
+		GeminiCacheAdjustment:         policy.adjustment,
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  firstTokenMs,
 		ClientDisconnect:              clientDisconnect,
@@ -2169,7 +2173,14 @@ func (s *GeminiMessagesCompatService) handleNonStreamingResponse(c *gin.Context,
 		return nil, s.writeClaudeError(c, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
 	}
 
+	policy := geminiPolicyState(c)
+	unwrappedBody = policy.adjust(unwrappedBody)
 	claudeResp, usage := convertGeminiToClaudeMessage(geminiResp, originalModel, unwrappedBody, false)
+	if policy != nil && policy.adjustment != nil {
+		usage = policy.usage(unwrappedBody)
+		claudeResp["usage"].(map[string]any)["input_tokens"] = usage.InputTokens
+		claudeResp["usage"].(map[string]any)["cache_read_input_tokens"] = usage.CacheReadInputTokens
+	}
 	c.JSON(http.StatusOK, claudeResp)
 
 	return usage, nil
@@ -2448,7 +2459,8 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 			}
 		}
 
-		if u := extractGeminiUsage(unwrappedBytes); u != nil {
+		policy := geminiPolicyState(c)
+		if u := policy.usage(policy.adjust(unwrappedBytes)); u != nil {
 			usage = *u
 		}
 
@@ -2481,6 +2493,10 @@ func (s *GeminiMessagesCompatService) handleStreamingResponse(c *gin.Context, re
 	}
 	if usage.InputTokens > 0 {
 		usageObj["input_tokens"] = usage.InputTokens
+	}
+	if policy := geminiPolicyState(c); policy != nil && policy.adjustment != nil {
+		usageObj["input_tokens"] = usage.InputTokens
+		usageObj["cache_read_input_tokens"] = usage.CacheReadInputTokens
 	}
 	writeSSE(c.Writer, "message_delta", map[string]any{
 		"type": "message_delta",
@@ -2863,9 +2879,11 @@ func (s *GeminiMessagesCompatService) handleNativeNonStreamingResponse(c *gin.Co
 	if contentType == "" {
 		contentType = "application/json"
 	}
+	policy := geminiPolicyState(c)
+	respBody = policy.adjust(respBody)
 	c.Data(resp.StatusCode, contentType, respBody)
 
-	if u := extractGeminiUsage(respBody); u != nil {
+	if u := policy.usage(respBody); u != nil {
 		return u, nil
 	}
 	return &ClaudeUsage{}, nil
@@ -2945,10 +2963,15 @@ func (s *GeminiMessagesCompatService) handleNativeStreamingResponse(c *gin.Conte
 					if sig, ok := detectGeminiResponseSignal(rawBytes); ok && sig.Kind > best.Kind {
 						best = sig
 					}
-					if u := extractGeminiUsage(rawBytes); u != nil {
+					observer.ObserveGemini(rawBytes)
+					policy := geminiPolicyState(c)
+					if policy != nil && policy.policy.Enabled {
+						rawBytes = policy.adjust(rawBytes)
+						line = "data: " + string(rawBytes) + line[len(trimmed):]
+					}
+					if u := policy.usage(rawBytes); u != nil {
 						usage = u
 					}
-					observer.ObserveGemini(rawBytes)
 					observeGeminiImageOutputs(c, rawBytes)
 
 					if gjson.GetBytes(rawBytes, "candidates.0.finishReason").String() != "" {

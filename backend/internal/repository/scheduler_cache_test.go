@@ -22,6 +22,14 @@ func TestFilterSchedulerCredentialsKeepsSubscriptionPlanType(t *testing.T) {
 	require.NotContains(t, filtered, "refresh_token")
 }
 
+func TestFilterSchedulerExtraKeepsGeminiUsagePolicy(t *testing.T) {
+	policy := map[string]any{"enabled": true, "deduction_below_percent": 0.0}
+	account := service.Account{Platform: service.PlatformGemini, Type: service.AccountTypeAPIKey,
+		Extra: map[string]any{service.GeminiUsagePolicyExtraKey: policy}}
+	metadata := buildSchedulerMetadataAccount(account)
+	require.Equal(t, policy, metadata.Extra[service.GeminiUsagePolicyExtraKey])
+}
+
 func TestFilterSchedulerCredentialsKeepsGeminiExplicitCacheKeys(t *testing.T) {
 	filtered := filterSchedulerCredentials(map[string]any{
 		"api_key":              "k",
