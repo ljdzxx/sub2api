@@ -449,6 +449,8 @@ export default {
     cacheWrite: '写入',
     serviceTier: '服务档位',
     serviceTierPriority: 'Fast',
+    serviceTierFreeFast: '免费Fast',
+    serviceTierFreeUltrafast: '免费Ultrafast',
     serviceTierUltrafast: 'Ultrafast',
     serviceTierFlex: 'Flex',
     serviceTierStandard: 'Standard',

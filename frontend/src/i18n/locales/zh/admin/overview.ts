@@ -1275,6 +1275,9 @@ export default {
         forceUltrafast: '强制使用 Ultra Fast（ultrafast）',
         ultrafastHint: '对支持的模型强制使用 Ultra Fast（service_tier=ultrafast）。GPT-6.2 订阅档位按套餐补全：Pro 200 支持 Sol，Pro 500 支持 Sol 和 Astra；其他账号使用其目录明确提供的档位。不可用时，若同时开启强制 Fast 则使用 Fast，否则跟随客户端。6.2 Sol 和 Astra 在太平洋时间 2027 年 2 月 28 日及之前按标准价 3 倍计费，之后为 6 倍。GPT-6 Astra 和 GPT-6.1 Sol 为 6 倍。免费 Fast 不包含 Ultra Fast。',
         free: '免费 Fast',
+        displayFreeFast: '强制展示免费Fast',
+        displayFreeUltrafast: '强制展示免费Ultrafast',
+        displayFreeHint: '两个开关只能开启一个。开启后，所有经 OpenAI 处理的请求都在使用记录中显示所选档位，模型单价和客户扣费均按 Standard 计算，包括原本享受折扣的 Flex 请求。',
         freeHint: '该分组的 Fast 请求仍使用 priority 档位，但客户实际费用按同一请求的 Standard 价格计算。'
       },
       invalidRequestFallback: {

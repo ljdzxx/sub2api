@@ -18,6 +18,8 @@ export function getUsageServiceTierLabel(
   translate: (key: string) => string,
 ): string {
   const tier = formatUsageServiceTier(serviceTier)
+  if (tier === 'free_fast') return translate('usage.serviceTierFreeFast')
+  if (tier === 'free_ultrafast') return translate('usage.serviceTierFreeUltrafast')
   if (tier === 'priority') return translate('usage.serviceTierPriority')
   if (tier === 'ultrafast') return translate('usage.serviceTierUltrafast')
   if (tier === 'flex') return translate('usage.serviceTierFlex')

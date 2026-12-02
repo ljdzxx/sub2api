@@ -213,6 +213,7 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 			model = "gpt-live"
 		}
 		record := &LiveCallRecord{
+			DisplayServiceTier:    groupOpenAIFreeTierOverride(identity.Group, account),
 			CallID:                created.CallID,
 			CallHash:              hashLiveCallID(created.CallID),
 			AccountID:             account.ID,
@@ -839,6 +840,7 @@ func (s *OpenAIGatewayService) finalizeLiveCall(record *LiveCallRecord) {
 		RequestID:        record.CallHash,
 		Model:            record.Model,
 		RequestedModel:   record.Model,
+		ServiceTier:      optionalTrimmedStringPtr(record.DisplayServiceTier),
 		GroupID:          liveOptionalID(record.GroupID),
 		SubscriptionID:   liveOptionalID(record.SubscriptionID),
 		RateMultiplier:   1,

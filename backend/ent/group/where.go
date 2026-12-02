@@ -340,6 +340,11 @@ func FreeOpenaiFast(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldFreeOpenaiFast, v))
 }
 
+// OpenaiFreeTierOverride applies equality check predicate on the "openai_free_tier_override" field. It's identical to OpenaiFreeTierOverrideEQ.
+func OpenaiFreeTierOverride(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldOpenaiFreeTierOverride, v))
+}
+
 // RequireOauthOnly applies equality check predicate on the "require_oauth_only" field. It's identical to RequireOauthOnlyEQ.
 func RequireOauthOnly(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldRequireOauthOnly, v))
@@ -2513,6 +2518,71 @@ func FreeOpenaiFastEQ(v bool) predicate.Group {
 // FreeOpenaiFastNEQ applies the NEQ predicate on the "free_openai_fast" field.
 func FreeOpenaiFastNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldFreeOpenaiFast, v))
+}
+
+// OpenaiFreeTierOverrideEQ applies the EQ predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideNEQ applies the NEQ predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideIn applies the In predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldOpenaiFreeTierOverride, vs...))
+}
+
+// OpenaiFreeTierOverrideNotIn applies the NotIn predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldOpenaiFreeTierOverride, vs...))
+}
+
+// OpenaiFreeTierOverrideGT applies the GT predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideGTE applies the GTE predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideLT applies the LT predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideLTE applies the LTE predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideContains applies the Contains predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideHasPrefix applies the HasPrefix predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideHasSuffix applies the HasSuffix predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideEqualFold applies the EqualFold predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldOpenaiFreeTierOverride, v))
+}
+
+// OpenaiFreeTierOverrideContainsFold applies the ContainsFold predicate on the "openai_free_tier_override" field.
+func OpenaiFreeTierOverrideContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldOpenaiFreeTierOverride, v))
 }
 
 // RequireOauthOnlyEQ applies the EQ predicate on the "require_oauth_only" field.

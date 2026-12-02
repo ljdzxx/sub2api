@@ -444,6 +444,8 @@ export default {
     cacheWrite: 'Write',
     serviceTier: 'Service tier',
     serviceTierPriority: 'Fast',
+    serviceTierFreeFast: 'Free Fast',
+    serviceTierFreeUltrafast: 'Free Ultrafast',
     serviceTierUltrafast: 'Ultrafast',
     serviceTierFlex: 'Flex',
     serviceTierStandard: 'Standard',

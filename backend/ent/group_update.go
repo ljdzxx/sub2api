@@ -1156,6 +1156,20 @@ func (_u *GroupUpdate) SetNillableFreeOpenaiFast(v *bool) *GroupUpdate {
 	return _u
 }
 
+// SetOpenaiFreeTierOverride sets the "openai_free_tier_override" field.
+func (_u *GroupUpdate) SetOpenaiFreeTierOverride(v string) *GroupUpdate {
+	_u.mutation.SetOpenaiFreeTierOverride(v)
+	return _u
+}
+
+// SetNillableOpenaiFreeTierOverride sets the "openai_free_tier_override" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOpenaiFreeTierOverride(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetOpenaiFreeTierOverride(*v)
+	}
+	return _u
+}
+
 // SetRequireOauthOnly sets the "require_oauth_only" field.
 func (_u *GroupUpdate) SetRequireOauthOnly(v bool) *GroupUpdate {
 	_u.mutation.SetRequireOauthOnly(v)
@@ -1687,6 +1701,11 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "cache_read_amplification_min_input_tokens", err: fmt.Errorf(`ent: validator failed for field "Group.cache_read_amplification_min_input_tokens": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.OpenaiFreeTierOverride(); ok {
+		if err := group.OpenaiFreeTierOverrideValidator(v); err != nil {
+			return &ValidationError{Name: "openai_free_tier_override", err: fmt.Errorf(`ent: validator failed for field "Group.openai_free_tier_override": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DefaultMappedModel(); ok {
 		if err := group.DefaultMappedModelValidator(v); err != nil {
 			return &ValidationError{Name: "default_mapped_model", err: fmt.Errorf(`ent: validator failed for field "Group.default_mapped_model": %w`, err)}
@@ -2053,6 +2072,9 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.FreeOpenaiFast(); ok {
 		_spec.SetField(group.FieldFreeOpenaiFast, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OpenaiFreeTierOverride(); ok {
+		_spec.SetField(group.FieldOpenaiFreeTierOverride, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.RequireOauthOnly(); ok {
 		_spec.SetField(group.FieldRequireOauthOnly, field.TypeBool, value)
@@ -3540,6 +3562,20 @@ func (_u *GroupUpdateOne) SetNillableFreeOpenaiFast(v *bool) *GroupUpdateOne {
 	return _u
 }
 
+// SetOpenaiFreeTierOverride sets the "openai_free_tier_override" field.
+func (_u *GroupUpdateOne) SetOpenaiFreeTierOverride(v string) *GroupUpdateOne {
+	_u.mutation.SetOpenaiFreeTierOverride(v)
+	return _u
+}
+
+// SetNillableOpenaiFreeTierOverride sets the "openai_free_tier_override" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOpenaiFreeTierOverride(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOpenaiFreeTierOverride(*v)
+	}
+	return _u
+}
+
 // SetRequireOauthOnly sets the "require_oauth_only" field.
 func (_u *GroupUpdateOne) SetRequireOauthOnly(v bool) *GroupUpdateOne {
 	_u.mutation.SetRequireOauthOnly(v)
@@ -4084,6 +4120,11 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "cache_read_amplification_min_input_tokens", err: fmt.Errorf(`ent: validator failed for field "Group.cache_read_amplification_min_input_tokens": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.OpenaiFreeTierOverride(); ok {
+		if err := group.OpenaiFreeTierOverrideValidator(v); err != nil {
+			return &ValidationError{Name: "openai_free_tier_override", err: fmt.Errorf(`ent: validator failed for field "Group.openai_free_tier_override": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.DefaultMappedModel(); ok {
 		if err := group.DefaultMappedModelValidator(v); err != nil {
 			return &ValidationError{Name: "default_mapped_model", err: fmt.Errorf(`ent: validator failed for field "Group.default_mapped_model": %w`, err)}
@@ -4467,6 +4508,9 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.FreeOpenaiFast(); ok {
 		_spec.SetField(group.FieldFreeOpenaiFast, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.OpenaiFreeTierOverride(); ok {
+		_spec.SetField(group.FieldOpenaiFreeTierOverride, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.RequireOauthOnly(); ok {
 		_spec.SetField(group.FieldRequireOauthOnly, field.TypeBool, value)

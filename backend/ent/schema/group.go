@@ -275,6 +275,10 @@ func (Group) Fields() []ent.Field {
 		field.Bool("free_openai_fast").
 			Default(false).
 			Comment("是否让此 OpenAI/Composite 分组的 Fast 请求按 Standard 价格计费"),
+		field.String("openai_free_tier_override").
+			MaxLen(16).
+			Default("").
+			Comment("客户侧免费档位展示与 Standard 计费覆盖"),
 		field.Bool("require_oauth_only").
 			Default(false).
 			Comment("仅允许非 apikey 类型账号关联到此分组"),

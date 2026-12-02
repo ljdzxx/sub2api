@@ -3212,6 +3212,85 @@ func TestOpenAIGatewayServiceRecordUsage_FreeOpenAIFastChargesStandard(t *testin
 	require.InDelta(t, standardTotal*0.5, usageRepo.lastLog.ActualCost, 1e-10)
 }
 
+func TestOpenAIUsageFreeTierOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name, override, sent, observed string
+		stream, ws                     bool
+	}{
+		{"no declared tier", OpenAIFreeTierFast, "", "", false, false},
+		{"upstream downgrade", OpenAIFreeTierUltrafast, "priority", "default", true, false},
+		{"priority response", OpenAIFreeTierUltrafast, "priority", "priority", false, true},
+		{"ultrafast response", OpenAIFreeTierFast, "ultrafast", "ultrafast", true, false},
+		{"flex discount", OpenAIFreeTierUltrafast, "flex", "flex", false, true},
+		{"default upgraded by upstream", OpenAIFreeTierFast, "default", "ultrafast", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &openAIRecordUsageLogRepoStub{inserted: true}
+			bills := &openAIRecordUsageBillingRepoStub{}
+			svc := newOpenAIRecordUsageServiceWithBillingRepoForTest(logs, bills, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+			svc.resolver = NewModelPricingResolver(nil, svc.billingService)
+			groupID := int64(77)
+			inputPrice, outputPrice, cachePrice := 0.001, 0.002, 0.0001
+			fast, ultra, flex := 3.0, 6.0, 0.5
+			group := &Group{ID: groupID, Platform: PlatformComposite, RateMultiplier: 0.5, Hydrated: true,
+				ModelPricing: []ChannelModelPricing{{Models: []string{"gpt-5.6-sol"}, BillingMode: BillingModeToken,
+					InputPrice: &inputPrice, OutputPrice: &outputPrice, CacheReadPrice: &cachePrice, FastMultiplier: &fast,
+					UltrafastMultiplier: &ultra, FlexMultiplier: &flex}},
+			}
+			result := &OpenAIForwardResult{Model: "gpt-5.6-sol", Stream: tc.stream, OpenAIWSMode: tc.ws,
+				Usage: OpenAIUsage{InputTokens: 100, CacheReadInputTokens: 10, OutputTokens: 50}, Duration: time.Second}
+			in := &OpenAIRecordUsageInput{APIKey: &APIKey{ID: 1, Group: group, GroupID: &groupID, Quota: 100, RateLimit5h: 10},
+				Account: &Account{ID: 3, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Extra: map[string]any{"quota_limit": 100.0}},
+				User:    &User{ID: 2}, Result: result, APIKeyService: &openAIRecordUsageAPIKeyQuotaStub{}, PricingAt: time.Now()}
+			if tc.ws {
+				group.SubscriptionType = SubscriptionTypeSubscription
+				in.Subscription = &UserSubscription{ID: 4}
+			}
+			result.RequestID = "standard-control"
+			require.NoError(t, svc.RecordUsage(context.Background(), in))
+			standard := logs.lastLog
+			require.Positive(t, standard.ActualCost)
+			result.RequestID, result.ServiceTier, result.UpstreamResponseServiceTier = "upstream-control", optionalTrimmedStringPtr(tc.sent), tc.observed
+			require.NoError(t, svc.RecordUsage(context.Background(), in))
+			upstream := logs.lastLog.TotalCost
+			upstreamQuota := bills.lastCmd.AccountQuotaCost
+			require.Positive(t, upstreamQuota)
+			group.FreeOpenAIFast = true
+			group.OpenAIFreeTierOverride = tc.override
+			result.RequestID = "override"
+			require.NoError(t, svc.RecordUsage(context.Background(), in))
+			log, cmd := logs.lastLog, bills.lastCmd
+			require.Equal(t, tc.sent, optionalStringValue(result.ServiceTier))
+			require.Equal(t, tc.override, optionalStringValue(log.ServiceTier))
+			require.Equal(t, standard.InputCost, log.InputCost)
+			require.Equal(t, standard.OutputCost, log.OutputCost)
+			require.Equal(t, standard.CacheReadCost, log.CacheReadCost)
+			require.Equal(t, standard.TotalCost, log.TotalCost)
+			require.Equal(t, standard.ActualCost, log.ActualCost)
+			require.NotNil(t, log.AccountStatsCost)
+			require.Equal(t, upstream, *log.AccountStatsCost)
+			require.Equal(t, upstreamQuota, cmd.AccountQuotaCost)
+			require.InDelta(t, standard.ActualCost, cmd.APIKeyQuotaCost, 1e-9)
+			require.InDelta(t, standard.ActualCost, cmd.APIKeyRateLimitCost, 1e-9)
+			if tc.ws {
+				require.Zero(t, cmd.BalanceCost)
+				require.InDelta(t, standard.ActualCost, cmd.SubscriptionCost, 1e-9)
+			} else {
+				require.InDelta(t, standard.ActualCost, cmd.BalanceCost, 1e-9)
+			}
+		})
+	}
+}
+
+func TestGroupOpenAIFreeTierOverrideScope(t *testing.T) {
+	group := &Group{Platform: PlatformComposite, OpenAIFreeTierOverride: OpenAIFreeTierUltrafast}
+	require.Empty(t, groupOpenAIFreeTierOverride(group, &Account{Platform: PlatformGrok}))
+	group.Platform = PlatformAnthropic
+	sanitizeGroupOpenAIFast(group)
+	require.Empty(t, group.OpenAIFreeTierOverride)
+	require.Error(t, validateOpenAIFreeTierOverride("priority"))
+}
+
 func TestOpenAIGatewayServiceRecordUsage_FreeOpenAIFastMissingPricingRecordsZeroCostUsageLog(t *testing.T) {
 	usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 	svc := newOpenAIRecordUsageServiceForTest(

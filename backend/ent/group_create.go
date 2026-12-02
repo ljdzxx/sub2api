@@ -850,6 +850,20 @@ func (_c *GroupCreate) SetNillableFreeOpenaiFast(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetOpenaiFreeTierOverride sets the "openai_free_tier_override" field.
+func (_c *GroupCreate) SetOpenaiFreeTierOverride(v string) *GroupCreate {
+	_c.mutation.SetOpenaiFreeTierOverride(v)
+	return _c
+}
+
+// SetNillableOpenaiFreeTierOverride sets the "openai_free_tier_override" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableOpenaiFreeTierOverride(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetOpenaiFreeTierOverride(*v)
+	}
+	return _c
+}
+
 // SetRequireOauthOnly sets the "require_oauth_only" field.
 func (_c *GroupCreate) SetRequireOauthOnly(v bool) *GroupCreate {
 	_c.mutation.SetRequireOauthOnly(v)
@@ -1313,6 +1327,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultFreeOpenaiFast
 		_c.mutation.SetFreeOpenaiFast(v)
 	}
+	if _, ok := _c.mutation.OpenaiFreeTierOverride(); !ok {
+		v := group.DefaultOpenaiFreeTierOverride
+		_c.mutation.SetOpenaiFreeTierOverride(v)
+	}
 	if _, ok := _c.mutation.RequireOauthOnly(); !ok {
 		v := group.DefaultRequireOauthOnly
 		_c.mutation.SetRequireOauthOnly(v)
@@ -1559,6 +1577,14 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.FreeOpenaiFast(); !ok {
 		return &ValidationError{Name: "free_openai_fast", err: errors.New(`ent: missing required field "Group.free_openai_fast"`)}
+	}
+	if _, ok := _c.mutation.OpenaiFreeTierOverride(); !ok {
+		return &ValidationError{Name: "openai_free_tier_override", err: errors.New(`ent: missing required field "Group.openai_free_tier_override"`)}
+	}
+	if v, ok := _c.mutation.OpenaiFreeTierOverride(); ok {
+		if err := group.OpenaiFreeTierOverrideValidator(v); err != nil {
+			return &ValidationError{Name: "openai_free_tier_override", err: fmt.Errorf(`ent: validator failed for field "Group.openai_free_tier_override": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.RequireOauthOnly(); !ok {
 		return &ValidationError{Name: "require_oauth_only", err: errors.New(`ent: missing required field "Group.require_oauth_only"`)}
@@ -1888,6 +1914,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.FreeOpenaiFast(); ok {
 		_spec.SetField(group.FieldFreeOpenaiFast, field.TypeBool, value)
 		_node.FreeOpenaiFast = value
+	}
+	if value, ok := _c.mutation.OpenaiFreeTierOverride(); ok {
+		_spec.SetField(group.FieldOpenaiFreeTierOverride, field.TypeString, value)
+		_node.OpenaiFreeTierOverride = value
 	}
 	if value, ok := _c.mutation.RequireOauthOnly(); ok {
 		_spec.SetField(group.FieldRequireOauthOnly, field.TypeBool, value)
@@ -3102,6 +3132,18 @@ func (u *GroupUpsert) SetFreeOpenaiFast(v bool) *GroupUpsert {
 // UpdateFreeOpenaiFast sets the "free_openai_fast" field to the value that was provided on create.
 func (u *GroupUpsert) UpdateFreeOpenaiFast() *GroupUpsert {
 	u.SetExcluded(group.FieldFreeOpenaiFast)
+	return u
+}
+
+// SetOpenaiFreeTierOverride sets the "openai_free_tier_override" field.
+func (u *GroupUpsert) SetOpenaiFreeTierOverride(v string) *GroupUpsert {
+	u.Set(group.FieldOpenaiFreeTierOverride, v)
+	return u
+}
+
+// UpdateOpenaiFreeTierOverride sets the "openai_free_tier_override" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateOpenaiFreeTierOverride() *GroupUpsert {
+	u.SetExcluded(group.FieldOpenaiFreeTierOverride)
 	return u
 }
 
@@ -4500,6 +4542,20 @@ func (u *GroupUpsertOne) SetFreeOpenaiFast(v bool) *GroupUpsertOne {
 func (u *GroupUpsertOne) UpdateFreeOpenaiFast() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateFreeOpenaiFast()
+	})
+}
+
+// SetOpenaiFreeTierOverride sets the "openai_free_tier_override" field.
+func (u *GroupUpsertOne) SetOpenaiFreeTierOverride(v string) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetOpenaiFreeTierOverride(v)
+	})
+}
+
+// UpdateOpenaiFreeTierOverride sets the "openai_free_tier_override" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateOpenaiFreeTierOverride() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateOpenaiFreeTierOverride()
 	})
 }
 
@@ -6093,6 +6149,20 @@ func (u *GroupUpsertBulk) SetFreeOpenaiFast(v bool) *GroupUpsertBulk {
 func (u *GroupUpsertBulk) UpdateFreeOpenaiFast() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.UpdateFreeOpenaiFast()
+	})
+}
+
+// SetOpenaiFreeTierOverride sets the "openai_free_tier_override" field.
+func (u *GroupUpsertBulk) SetOpenaiFreeTierOverride(v string) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetOpenaiFreeTierOverride(v)
+	})
+}
+
+// UpdateOpenaiFreeTierOverride sets the "openai_free_tier_override" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateOpenaiFreeTierOverride() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateOpenaiFreeTierOverride()
 	})
 }
 

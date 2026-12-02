@@ -140,6 +140,8 @@ const (
 	FieldForceOpenaiUltrafast = "force_openai_ultrafast"
 	// FieldFreeOpenaiFast holds the string denoting the free_openai_fast field in the database.
 	FieldFreeOpenaiFast = "free_openai_fast"
+	// FieldOpenaiFreeTierOverride holds the string denoting the openai_free_tier_override field in the database.
+	FieldOpenaiFreeTierOverride = "openai_free_tier_override"
 	// FieldRequireOauthOnly holds the string denoting the require_oauth_only field in the database.
 	FieldRequireOauthOnly = "require_oauth_only"
 	// FieldRequirePrivacySet holds the string denoting the require_privacy_set field in the database.
@@ -303,6 +305,7 @@ var Columns = []string{
 	FieldTransferCacheWriteToInput,
 	FieldForceOpenaiUltrafast,
 	FieldFreeOpenaiFast,
+	FieldOpenaiFreeTierOverride,
 	FieldRequireOauthOnly,
 	FieldRequirePrivacySet,
 	FieldDefaultMappedModel,
@@ -453,6 +456,10 @@ var (
 	DefaultForceOpenaiUltrafast bool
 	// DefaultFreeOpenaiFast holds the default value on creation for the "free_openai_fast" field.
 	DefaultFreeOpenaiFast bool
+	// DefaultOpenaiFreeTierOverride holds the default value on creation for the "openai_free_tier_override" field.
+	DefaultOpenaiFreeTierOverride string
+	// OpenaiFreeTierOverrideValidator is a validator for the "openai_free_tier_override" field. It is called by the builders before save.
+	OpenaiFreeTierOverrideValidator func(string) error
 	// DefaultRequireOauthOnly holds the default value on creation for the "require_oauth_only" field.
 	DefaultRequireOauthOnly bool
 	// DefaultRequirePrivacySet holds the default value on creation for the "require_privacy_set" field.
@@ -778,6 +785,11 @@ func ByForceOpenaiUltrafast(opts ...sql.OrderTermOption) OrderOption {
 // ByFreeOpenaiFast orders the results by the free_openai_fast field.
 func ByFreeOpenaiFast(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldFreeOpenaiFast, opts...).ToFunc()
+}
+
+// ByOpenaiFreeTierOverride orders the results by the openai_free_tier_override field.
+func ByOpenaiFreeTierOverride(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOpenaiFreeTierOverride, opts...).ToFunc()
 }
 
 // ByRequireOauthOnly orders the results by the require_oauth_only field.

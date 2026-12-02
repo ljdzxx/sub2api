@@ -287,6 +287,27 @@ describe("GroupsView OpenAI forced service tier", () => {
     wrapper.unmount();
   });
 
+  it.each([
+    ["free_fast", "free_ultrafast"],
+    ["free_ultrafast", "free_fast"],
+  ] as const)("switches the saved display override from %s to %s", async (from, to) => {
+    const wrapper = await openEditDialog({ ...sourceGroup, openai_free_tier_override: from });
+    const control = (value: string) => wrapper.get('[data-testid="edit-display-' + value + '"]');
+    expect(control(from).attributes("aria-checked")).toBe("true");
+    await control(to).trigger("click");
+    expect(control(from).attributes("aria-checked")).toBe("false");
+    expect(control(to).attributes("aria-checked")).toBe("true");
+    expect(await submit(wrapper)).toMatchObject({ openai_free_tier_override: to });
+    wrapper.unmount();
+  });
+
+  it("can clear the display override", async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, openai_free_tier_override: "free_fast" });
+    await wrapper.get('[data-testid="edit-display-free_fast"]').trigger("click");
+    expect(await submit(wrapper)).toMatchObject({ openai_free_tier_override: "" });
+    wrapper.unmount();
+  });
+
   it("the two switches toggle independently", async () => {
     const wrapper = await openEditDialog({
       ...sourceGroup,

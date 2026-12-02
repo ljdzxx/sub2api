@@ -149,6 +149,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		ForceOpenAIFast:                      source.ForceOpenAIFast,
 		ForceOpenAIUltrafast:                 source.ForceOpenAIUltrafast,
 		FreeOpenAIFast:                       source.FreeOpenAIFast,
+		OpenAIFreeTierOverride:               source.OpenAIFreeTierOverride,
 		OpenAIExperimentalFeaturesEnabled:    source.OpenAIExperimentalFeaturesEnabled,
 		ForceResponseModelMatch:              source.ForceResponseModelMatch,
 		CacheReadDeductionPercent:            source.CacheReadDeductionPercent,

@@ -639,12 +639,15 @@ export interface Group {
   updated_at: string
 }
 
+export type OpenAIFreeTierOverride = "" | "free_fast" | "free_ultrafast"
+
 export interface AdminGroup extends Group {
   // 管理端的 name / description 始终是原字段，各语言译文另放在 i18n 里
   i18n?: GroupI18n
   force_openai_fast: boolean
   force_openai_ultrafast: boolean
   free_openai_fast: boolean
+  openai_free_tier_override?: OpenAIFreeTierOverride
   openai_experimental_features_enabled: boolean
   force_response_model_match: boolean
   cache_read_deduction_percent: number
@@ -827,6 +830,7 @@ export interface CreateGroupRequest {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
+  openai_free_tier_override?: OpenAIFreeTierOverride
   openai_experimental_features_enabled?: boolean
   force_response_model_match?: boolean
   cache_read_deduction_percent?: number
@@ -902,6 +906,7 @@ export interface UpdateGroupRequest {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
+  openai_free_tier_override?: OpenAIFreeTierOverride
   openai_experimental_features_enabled?: boolean
   force_response_model_match?: boolean
   cache_read_deduction_percent?: number

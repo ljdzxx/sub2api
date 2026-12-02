@@ -140,6 +140,7 @@ func createGroupRecord(ctx context.Context, client *dbent.Client, groupIn *servi
 		SetForceOpenaiFast(groupIn.ForceOpenAIFast).
 		SetForceOpenaiUltrafast(groupIn.ForceOpenAIUltrafast).
 		SetFreeOpenaiFast(groupIn.FreeOpenAIFast).
+		SetOpenaiFreeTierOverride(groupIn.OpenAIFreeTierOverride).
 		SetOpenaiExperimentalFeaturesEnabled(groupIn.OpenAIExperimentalFeaturesEnabled).
 		SetForceResponseModelMatch(groupIn.ForceResponseModelMatch).
 		SetCacheReadDeductionPercent(groupIn.CacheReadDeductionPercent).
@@ -332,6 +333,7 @@ func (r *groupRepository) Update(ctx context.Context, groupIn *service.Group) er
 		SetForceOpenaiFast(groupIn.ForceOpenAIFast).
 		SetForceOpenaiUltrafast(groupIn.ForceOpenAIUltrafast).
 		SetFreeOpenaiFast(groupIn.FreeOpenAIFast).
+		SetOpenaiFreeTierOverride(groupIn.OpenAIFreeTierOverride).
 		SetOpenaiExperimentalFeaturesEnabled(groupIn.OpenAIExperimentalFeaturesEnabled).
 		SetForceResponseModelMatch(groupIn.ForceResponseModelMatch).
 		SetCacheReadDeductionPercent(groupIn.CacheReadDeductionPercent).

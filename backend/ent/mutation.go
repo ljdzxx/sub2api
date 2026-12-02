@@ -22296,6 +22296,7 @@ type GroupMutation struct {
 	transfer_cache_write_to_input                *bool
 	force_openai_ultrafast                       *bool
 	free_openai_fast                             *bool
+	openai_free_tier_override                    *string
 	require_oauth_only                           *bool
 	require_privacy_set                          *bool
 	default_mapped_model                         *string
@@ -25540,6 +25541,42 @@ func (m *GroupMutation) ResetFreeOpenaiFast() {
 	m.free_openai_fast = nil
 }
 
+// SetOpenaiFreeTierOverride sets the "openai_free_tier_override" field.
+func (m *GroupMutation) SetOpenaiFreeTierOverride(s string) {
+	m.openai_free_tier_override = &s
+}
+
+// OpenaiFreeTierOverride returns the value of the "openai_free_tier_override" field in the mutation.
+func (m *GroupMutation) OpenaiFreeTierOverride() (r string, exists bool) {
+	v := m.openai_free_tier_override
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOpenaiFreeTierOverride returns the old "openai_free_tier_override" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOpenaiFreeTierOverride(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOpenaiFreeTierOverride is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOpenaiFreeTierOverride requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOpenaiFreeTierOverride: %w", err)
+	}
+	return oldValue.OpenaiFreeTierOverride, nil
+}
+
+// ResetOpenaiFreeTierOverride resets all changes to the "openai_free_tier_override" field.
+func (m *GroupMutation) ResetOpenaiFreeTierOverride() {
+	m.openai_free_tier_override = nil
+}
+
 // SetRequireOauthOnly sets the "require_oauth_only" field.
 func (m *GroupMutation) SetRequireOauthOnly(b bool) {
 	m.require_oauth_only = &b
@@ -26441,7 +26478,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 75)
+	fields := make([]string, 0, 76)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26628,6 +26665,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.free_openai_fast != nil {
 		fields = append(fields, group.FieldFreeOpenaiFast)
 	}
+	if m.openai_free_tier_override != nil {
+		fields = append(fields, group.FieldOpenaiFreeTierOverride)
+	}
 	if m.require_oauth_only != nil {
 		fields = append(fields, group.FieldRequireOauthOnly)
 	}
@@ -26799,6 +26839,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ForceOpenaiUltrafast()
 	case group.FieldFreeOpenaiFast:
 		return m.FreeOpenaiFast()
+	case group.FieldOpenaiFreeTierOverride:
+		return m.OpenaiFreeTierOverride()
 	case group.FieldRequireOauthOnly:
 		return m.RequireOauthOnly()
 	case group.FieldRequirePrivacySet:
@@ -26958,6 +27000,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldForceOpenaiUltrafast(ctx)
 	case group.FieldFreeOpenaiFast:
 		return m.OldFreeOpenaiFast(ctx)
+	case group.FieldOpenaiFreeTierOverride:
+		return m.OldOpenaiFreeTierOverride(ctx)
 	case group.FieldRequireOauthOnly:
 		return m.OldRequireOauthOnly(ctx)
 	case group.FieldRequirePrivacySet:
@@ -27426,6 +27470,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetFreeOpenaiFast(v)
+		return nil
+	case group.FieldOpenaiFreeTierOverride:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOpenaiFreeTierOverride(v)
 		return nil
 	case group.FieldRequireOauthOnly:
 		v, ok := value.(bool)
@@ -28250,6 +28301,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldFreeOpenaiFast:
 		m.ResetFreeOpenaiFast()
+		return nil
+	case group.FieldOpenaiFreeTierOverride:
+		m.ResetOpenaiFreeTierOverride()
 		return nil
 	case group.FieldRequireOauthOnly:
 		m.ResetRequireOauthOnly()

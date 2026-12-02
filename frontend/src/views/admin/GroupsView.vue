@@ -1559,6 +1559,18 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.freeHint") }}
           </p>
+          <div v-for="option in freeTierOptions" :key="option.value" class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">{{ t(option.label) }}</label>
+            <Toggle
+              :data-testid="'create-display-' + option.value"
+              :aria-label="t(option.label)"
+              :model-value="createForm.openai_free_tier_override === option.value"
+              @update:model-value="createForm.openai_free_tier_override = $event ? option.value : ''"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.openaiFast.displayFreeHint") }}
+          </p>
         </div>
 
         <div v-if="createForm.platform === 'openai'" class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4">
@@ -3230,6 +3242,18 @@
           <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
             {{ t("admin.groups.openaiFast.freeHint") }}
           </p>
+          <div v-for="option in freeTierOptions" :key="option.value" class="flex items-center justify-between gap-4 mt-4">
+            <label class="text-sm text-gray-600 dark:text-gray-400">{{ t(option.label) }}</label>
+            <Toggle
+              :data-testid="'edit-display-' + option.value"
+              :aria-label="t(option.label)"
+              :model-value="editForm.openai_free_tier_override === option.value"
+              @update:model-value="editForm.openai_free_tier_override = $event ? option.value : ''"
+            />
+          </div>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {{ t("admin.groups.openaiFast.displayFreeHint") }}
+          </p>
         </div>
 
         <div v-if="editForm.platform === 'openai'" class="border-t border-gray-200 dark:border-dark-400 pt-4 mt-4">
@@ -4323,6 +4347,7 @@ import type {
   CompositeRouteMatchType,
   GroupI18n,
   GroupPlatform,
+  OpenAIFreeTierOverride,
   SubscriptionType,
 } from "@/types";
 import {
@@ -4987,6 +5012,11 @@ const submitEditAllowlistCustomEntry = () => {
   }
 };
 
+const freeTierOptions = [
+  { value: "free_fast", label: "admin.groups.openaiFast.displayFreeFast" },
+  { value: "free_ultrafast", label: "admin.groups.openaiFast.displayFreeUltrafast" },
+] as const;
+
 const createForm = reactive({
   name: "",
   description: "",
@@ -5002,6 +5032,7 @@ const createForm = reactive({
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
+  openai_free_tier_override: "" as OpenAIFreeTierOverride,
   openai_experimental_features_enabled: false,
   force_response_model_match: false,
   cache_read_deduction_percent: 0,
@@ -5376,6 +5407,7 @@ const editForm = reactive({
   force_openai_fast: false,
   force_openai_ultrafast: false,
   free_openai_fast: false,
+  openai_free_tier_override: "" as OpenAIFreeTierOverride,
   openai_experimental_features_enabled: false,
   force_response_model_match: false,
   cache_read_deduction_percent: 0,
@@ -5875,6 +5907,7 @@ const closeCreateModal = () => {
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
   createForm.free_openai_fast = false;
+  createForm.openai_free_tier_override = "";
   createForm.openai_experimental_features_enabled = false;
   createForm.force_response_model_match = false;
   createForm.cache_read_deduction_percent = 0;
@@ -6020,6 +6053,7 @@ const handleCreateGroup = async () => {
         createForm.platform,
         createForm.free_openai_fast,
       ),
+      openai_free_tier_override: supportsGroupOpenAIFast(createForm.platform) ? createForm.openai_free_tier_override : "",
       model_pricing: groupPricingToAPI(
         createForm.model_pricing,
         createForm.platform,
@@ -6167,6 +6201,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
   editForm.free_openai_fast = group.free_openai_fast ?? false;
+  editForm.openai_free_tier_override = group.openai_free_tier_override ?? "";
   editForm.openai_experimental_features_enabled = group.openai_experimental_features_enabled ?? false;
   editForm.force_response_model_match = group.force_response_model_match ?? false;
   editForm.cache_read_deduction_percent = group.cache_read_deduction_percent ?? 0;
@@ -6309,6 +6344,7 @@ const closeEditModal = () => {
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
   editForm.free_openai_fast = false;
+  editForm.openai_free_tier_override = "";
   editForm.openai_experimental_features_enabled = false;
   editForm.force_response_model_match = false;
   editForm.cache_read_deduction_percent = 0;
@@ -6388,6 +6424,7 @@ const handleUpdateGroup = async () => {
         editForm.platform,
         editForm.free_openai_fast,
       ),
+      openai_free_tier_override: supportsGroupOpenAIFast(editForm.platform) ? editForm.openai_free_tier_override : "",
       model_pricing: groupPricingToAPI(
         editForm.model_pricing,
         editForm.platform,

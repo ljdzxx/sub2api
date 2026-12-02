@@ -176,6 +176,7 @@ type AdminGroup struct {
 	ForceOpenAIUltrafast bool `json:"force_openai_ultrafast"`
 	// FreeOpenAIFast 是管理端计费策略，用户侧分组 DTO 无需暴露。
 	FreeOpenAIFast                       bool    `json:"free_openai_fast"`
+	OpenAIFreeTierOverride               string  `json:"openai_free_tier_override"`
 	OpenAIExperimentalFeaturesEnabled    bool    `json:"openai_experimental_features_enabled"`
 	ForceResponseModelMatch              bool    `json:"force_response_model_match"`
 	CacheReadDeductionPercent            float64 `json:"cache_read_deduction_percent"`

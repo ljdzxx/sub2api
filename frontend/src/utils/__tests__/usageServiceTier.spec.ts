@@ -30,11 +30,15 @@ describe('usageServiceTier utils', () => {
       'usage.serviceTierPriority': 'Fast',
       'usage.serviceTierUltrafast': 'Ultrafast',
       'usage.serviceTierFlex': 'Flex',
+      'usage.serviceTierFreeFast': '免费Fast',
+      'usage.serviceTierFreeUltrafast': '免费Ultrafast',
       'usage.serviceTierStandard': 'Standard',
     })[key] ?? key
 
     expect(getUsageServiceTierLabel('fast', translate)).toBe('Fast')
     expect(getUsageServiceTierLabel('ultrafast', translate)).toBe('Ultrafast')
+    expect(getUsageServiceTierLabel('free_fast', translate)).toBe('免费Fast')
+    expect(getUsageServiceTierLabel('free_ultrafast', translate)).toBe('免费Ultrafast')
     expect(getUsageServiceTierLabel('flex', translate)).toBe('Flex')
     expect(getUsageServiceTierLabel(undefined, translate)).toBe('Standard')
     expect(getUsageServiceTierLabel('custom-tier', translate)).toBe('custom-tier')

@@ -267,18 +267,19 @@ func TestRunLiveControllerClosesExpiredSession(t *testing.T) {
 
 func TestFinalizeLiveCallIsIdempotentAndWritesZeroUsage(t *testing.T) {
 	record := &LiveCallRecord{
-		CallID:          "call_secret",
-		CallHash:        hashLiveCallID("call_secret"),
-		AccountID:       11,
-		APIKeyID:        22,
-		UserID:          33,
-		GroupID:         44,
-		LeaseID:         "lease-1",
-		Model:           "gpt-live-test",
-		CreatedAt:       time.Now().Add(-time.Second),
-		ExpiresAt:       time.Now().Add(time.Hour),
-		Controller:      LiveControllerPending,
-		InboundEndpoint: "/v1/live",
+		DisplayServiceTier: OpenAIFreeTierFast,
+		CallID:             "call_secret",
+		CallHash:           hashLiveCallID("call_secret"),
+		AccountID:          11,
+		APIKeyID:           22,
+		UserID:             33,
+		GroupID:            44,
+		LeaseID:            "lease-1",
+		Model:              "gpt-live-test",
+		CreatedAt:          time.Now().Add(-time.Second),
+		ExpiresAt:          time.Now().Add(time.Hour),
+		Controller:         LiveControllerPending,
+		InboundEndpoint:    "/v1/live",
 	}
 	store := &liveTestStore{}
 	require.NoError(t, store.SaveLiveCall(context.Background(), record, time.Hour))
@@ -301,6 +302,7 @@ func TestFinalizeLiveCallIsIdempotentAndWritesZeroUsage(t *testing.T) {
 	log := usageRepo.logs[0]
 	usageRepo.mu.Unlock()
 	require.Equal(t, RequestTypeLive, log.RequestType)
+	require.Equal(t, OpenAIFreeTierFast, optionalStringValue(log.ServiceTier))
 	require.Equal(t, record.CallHash, log.RequestID)
 	require.NotEqual(t, record.CallID, log.RequestID)
 	require.NotNil(t, log.DurationMs)

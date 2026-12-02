@@ -365,12 +365,27 @@ func groupSupportsOpenAIFast(platform string) bool {
 	return platform == PlatformOpenAI || platform == PlatformComposite
 }
 
+const (
+	OpenAIFreeTierFast      = "free_fast"
+	OpenAIFreeTierUltrafast = "free_ultrafast"
+)
+
+func validateOpenAIFreeTierOverride(tier string) error {
+	switch tier {
+	case "", OpenAIFreeTierFast, OpenAIFreeTierUltrafast:
+		return nil
+	default:
+		return infraerrors.BadRequest("INVALID_OPENAI_FREE_TIER_OVERRIDE", "openai_free_tier_override must be empty, free_fast or free_ultrafast")
+	}
+}
+
 func sanitizeGroupOpenAIFast(group *Group) {
 	if group == nil || !groupSupportsOpenAIFast(group.Platform) {
 		if group != nil {
 			group.ForceOpenAIFast = false
 			group.ForceOpenAIUltrafast = false
 			group.FreeOpenAIFast = false
+			group.OpenAIFreeTierOverride = ""
 		}
 	}
 }
@@ -629,6 +644,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ForceOpenAIFast:                      input.ForceOpenAIFast,
 		ForceOpenAIUltrafast:                 input.ForceOpenAIUltrafast,
 		FreeOpenAIFast:                       input.FreeOpenAIFast,
+		OpenAIFreeTierOverride:               input.OpenAIFreeTierOverride,
 		OpenAIExperimentalFeaturesEnabled:    input.OpenAIExperimentalFeaturesEnabled,
 		ForceResponseModelMatch:              input.ForceResponseModelMatch,
 		CacheReadDeductionPercent:            input.CacheReadDeductionPercent,
@@ -650,6 +666,9 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
+	if err := validateOpenAIFreeTierOverride(group.OpenAIFreeTierOverride); err != nil {
+		return nil, err
+	}
 	if err := normalizeGroupCacheReadDeduction(group); err != nil {
 		return nil, err
 	}
@@ -1036,6 +1055,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.ForceOpenAIUltrafast != nil {
 		group.ForceOpenAIUltrafast = *input.ForceOpenAIUltrafast
 	}
+	if input.OpenAIFreeTierOverride != nil {
+		group.OpenAIFreeTierOverride = *input.OpenAIFreeTierOverride
+	}
 	if input.FreeOpenAIFast != nil {
 		group.FreeOpenAIFast = *input.FreeOpenAIFast
 	}
@@ -1102,6 +1124,9 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	sanitizeGroupMessagesDispatchFields(group)
 	sanitizeGroupOpenAIFast(group)
+	if err := validateOpenAIFreeTierOverride(group.OpenAIFreeTierOverride); err != nil {
+		return nil, err
+	}
 	if err := normalizeGroupCacheReadDeduction(group); err != nil {
 		return nil, err
 	}
