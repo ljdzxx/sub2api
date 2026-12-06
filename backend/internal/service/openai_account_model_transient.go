@@ -162,6 +162,33 @@ func (s *openAIAccountModelTransientState) isBlocked(accountID int64, model stri
 	return !entry.blockUntil.IsZero() && now.Before(entry.blockUntil)
 }
 
+// ActiveModelCooldowns returns a detached snapshot of this gateway's active
+// failure cooldowns for the requested accounts. Reading it never extends a block.
+func (s *OpenAIGatewayService) ActiveModelCooldowns(accountIDs []int64) map[int64]map[string]time.Time {
+	if s == nil || len(accountIDs) == 0 {
+		return nil
+	}
+	requested := make(map[int64]struct{}, len(accountIDs))
+	for _, id := range accountIDs {
+		requested[id] = struct{}{}
+	}
+	state := s.getOpenAIAccountModelTransientState()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	now := time.Now()
+	result := make(map[int64]map[string]time.Time)
+	for key, entry := range state.entries {
+		if _, ok := requested[key.AccountID]; !ok || !now.Before(entry.blockUntil) {
+			continue
+		}
+		if result[key.AccountID] == nil {
+			result[key.AccountID] = make(map[string]time.Time)
+		}
+		result[key.AccountID][key.Model] = entry.blockUntil
+	}
+	return result
+}
+
 func (s *openAIAccountModelTransientState) size() int {
 	if s == nil {
 		return 0

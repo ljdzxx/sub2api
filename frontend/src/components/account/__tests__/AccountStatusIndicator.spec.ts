@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import AccountStatusIndicator from '../AccountStatusIndicator.vue'
 import type { Account } from '@/types'
 
@@ -8,18 +8,13 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key
+      t: (key: string, params?: { time?: string }) => [key, params?.time].filter(Boolean).join(" ")
     })
   }
 })
 
-vi.mock('@/utils/format', async () => {
-  const actual = await vi.importActual<typeof import('@/utils/format')>('@/utils/format')
-  return {
-    ...actual,
-    formatCountdown: () => '1h'
-  }
-})
+enableAutoUnmount(afterEach)
+afterEach(() => vi.useRealTimers())
 
 function makeAccount(overrides: Partial<Account>): Account {
   return {
@@ -51,7 +46,29 @@ function makeAccount(overrides: Partial<Account>): Account {
 }
 
 describe('AccountStatusIndicator', () => {
-  it('Claude 5 系列模型限流时显示 Opus 和 Sonnet 的短别名', () => {
+  it('displays both cooldowns for the same model and expires them independently', async () => {
+    vi.useFakeTimers()
+    const start = new Date(2026, 11, 6, 8, 10, 0)
+    vi.setSystemTime(start)
+    const model = 'gpt-6.2-sol'
+    const runtimeUntil = new Date(+start + 10_000).toISOString()
+    const upstreamUntil = new Date(+start + 86_400_000).toISOString()
+    const account = makeAccount({
+      extra: { model_rate_limits: { [model]: { rate_limited_at: start.toISOString(), rate_limit_reset_at: upstreamUntil } } },
+      runtime_model_cooldowns: { [model]: runtimeUntil }
+    })
+    const wrapper = mount(AccountStatusIndicator, { props: { account } })
+    expect(wrapper.text()).toContain('admin.accounts.status.upstreamLimitOrPause')
+    expect(wrapper.text()).toContain('admin.accounts.status.consecutiveFailures')
+    expect(wrapper.text().split(model)).toHaveLength(3)
+    expect(wrapper.get(`time[datetime="${runtimeUntil}"]`).text()).toContain('08:10:10')
+    expect(wrapper.get(`time[datetime="${upstreamUntil}"]`).text()).toContain('2026')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(wrapper.text()).not.toContain('admin.accounts.status.consecutiveFailures')
+    expect(wrapper.text()).toContain('admin.accounts.status.upstreamLimitOrPause')
+  })
+
+  it('Claude 5 系列模型限流时显示 Opus 和 Sonnet 的完整模型名', () => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {
         account: makeAccount({
@@ -80,16 +97,14 @@ describe('AccountStatusIndicator', () => {
       }
     })
 
-    expect(wrapper.text()).toContain('COpus5')
-    expect(wrapper.text()).toContain('CSon5')
-    expect(wrapper.text()).toContain('CSon55')
-    expect(wrapper.text()).not.toContain('claude-sonnet-5')
+    expect(wrapper.text()).toContain('claude-opus-5')
+    expect(wrapper.text()).toContain('claude-sonnet-5')
+    expect(wrapper.text()).toContain('claude-sonnet-5-5')
   })
 
   it.each([
-    ['claude-fable-5-2', 'CFable52'],
-    ['claude-mythos-5-2', 'CMythos52']
-  ])('shows a short rate-limit badge for %s', (model, alias) => {
+    'claude-fable-5-2', 'claude-mythos-5-2'
+  ])('shows the full rate-limited model %s', (model) => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {
         account: makeAccount({
@@ -106,8 +121,7 @@ describe('AccountStatusIndicator', () => {
       },
       global: { stubs: { Icon: true } }
     })
-    expect(wrapper.text()).toContain(alias)
-    expect(wrapper.text()).not.toContain(model)
+    expect(wrapper.text()).toContain(model)
   })
 
   it('Grok 账号额度限流时显示自动恢复时间而非临时不可调度', () => {
@@ -131,7 +145,8 @@ describe('AccountStatusIndicator', () => {
     })
 
     expect(wrapper.find('.badge-warning').text()).toBe('admin.accounts.status.rateLimited')
-    expect(wrapper.text()).toContain('admin.accounts.status.rateLimitedAutoResume')
+    expect(wrapper.text()).toContain('admin.accounts.status.wholeAccount')
+    expect(wrapper.text()).toContain('admin.accounts.status.expectedRecovery')
     expect(wrapper.text()).not.toContain('admin.accounts.status.tempUnschedulable')
   })
 
@@ -160,7 +175,7 @@ describe('AccountStatusIndicator', () => {
     })
 
     expect(wrapper.text()).toContain('⚡')
-    expect(wrapper.text()).toContain('CSon45')
+    expect(wrapper.text()).toContain('claude-sonnet-4-5')
   })
 
   it('模型限流 + overages 未启用 → 普通限流样式（无 ⚡）', () => {
@@ -186,7 +201,7 @@ describe('AccountStatusIndicator', () => {
       }
     })
 
-    expect(wrapper.text()).toContain('CSon45')
+    expect(wrapper.text()).toContain('claude-sonnet-4-5')
     expect(wrapper.text()).not.toContain('⚡')
   })
 
@@ -246,7 +261,7 @@ describe('AccountStatusIndicator', () => {
     })
 
     // 模型限流 + 积分耗尽 → 不应显示 ⚡
-    expect(wrapper.text()).toContain('CSon45')
+    expect(wrapper.text()).toContain('claude-sonnet-4-5')
     expect(wrapper.text()).not.toContain('⚡')
     // AICredits 积分耗尽状态应显示
     expect(wrapper.text()).toContain('admin.accounts.status.creditsExhausted')

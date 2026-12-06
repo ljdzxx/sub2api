@@ -1479,6 +1479,8 @@ const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
     current.status !== next.status ||
     current.rate_limit_reset_at !== next.rate_limit_reset_at ||
     current.overload_until !== next.overload_until ||
+    JSON.stringify(current.runtime_model_cooldowns) !== JSON.stringify(next.runtime_model_cooldowns) ||
+    JSON.stringify(current.extra?.model_rate_limits) !== JSON.stringify(next.extra?.model_rate_limits) ||
     current.temp_unschedulable_until !== next.temp_unschedulable_until ||
     buildAccountUsageRefreshKey(current) !== buildAccountUsageRefreshKey(next) ||
     buildGrokUsageRefreshKey(current) !== buildGrokUsageRefreshKey(next)

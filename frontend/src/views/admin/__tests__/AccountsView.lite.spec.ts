@@ -345,6 +345,26 @@ describe('admin AccountsView lite account list', () => {
     wrapper.unmount()
   })
 
+  it('merges runtime-only cooldown changes even when the database timestamp is unchanged', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    const wrapper = mountView()
+    await flushPromises()
+    try {
+      const until = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString()
+      for (const cooldowns of [{ 'gpt-6.2-sol': until(10) }, { 'gpt-6.2-sol': until(45) }, undefined]) {
+        const row = { ...listRow, runtime_model_cooldowns: cooldowns }
+        listWithEtag.mockResolvedValue({ notModified: false, data: { items: [row], total: 1, pages: 1 } })
+        await vi.advanceTimersByTimeAsync(6000)
+        await flushPromises()
+        expect(wrapper.getComponent(DataTableStub).props('data')[0].runtime_model_cooldowns).toEqual(cooldowns)
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('keeps lite=1 on the initial list request', async () => {
     const wrapper = mountView()
     await flushPromises()

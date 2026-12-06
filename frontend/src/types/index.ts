@@ -1339,6 +1339,7 @@ export interface Account {
   proxy_fallback_origin_name?: string | null
   concurrency: number
   load_factor?: number | null
+  runtime_model_cooldowns?: Record<string, string> // Model to local gateway recovery timestamp
   current_concurrency?: number // Real-time concurrency count from Redis
   scheduler_score?: {
     base_score: number

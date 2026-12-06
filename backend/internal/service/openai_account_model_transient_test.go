@@ -22,6 +22,30 @@ func TestOpenAIModelTransient_FirstFailureDoesNotCreateLongBlock(t *testing.T) {
 	assert.False(t, state.isBlocked(35, "gpt-5.5", now))
 }
 
+func TestOpenAIModelTransient_ActiveCooldownSnapshot(t *testing.T) {
+	gateway := &OpenAIGatewayService{}
+	state := gateway.getOpenAIAccountModelTransientState()
+	now := time.Now()
+	ids := []int64{102}
+	for _, id := range []int64{102, 103} {
+		state.recordFailure(id, "expired", now.Add(-time.Minute))
+		state.recordFailure(id, "expired", now.Add(-time.Minute))
+		state.recordFailure(id, "gpt-6.2-sol", now)
+	}
+	require.Empty(t, gateway.ActiveModelCooldowns(ids))
+	state.recordFailure(103, "gpt-6.2-sol", now)
+	for _, expected := range []time.Duration{10 * time.Second, 45 * time.Second} {
+		state.recordFailure(102, "gpt-6.2-sol", now)
+		snapshot := gateway.ActiveModelCooldowns(ids)
+		require.Len(t, snapshot, 1)
+		require.Equal(t, map[string]time.Time{"gpt-6.2-sol": now.Add(expected)}, snapshot[102])
+		delete(snapshot[102], "gpt-6.2-sol")
+		require.True(t, state.isBlocked(102, "gpt-6.2-sol", now))
+	}
+	state.recordSuccess(102, "gpt-6.2-sol")
+	require.Empty(t, gateway.ActiveModelCooldowns(ids))
+}
+
 func TestOpenAIModelTransient_SecondFailureCreatesShortModelBlock(t *testing.T) {
 	state := newOpenAIAccountModelTransientState(128)
 	now := time.Date(2026, 7, 10, 10, 0, 0, 0, time.UTC)
