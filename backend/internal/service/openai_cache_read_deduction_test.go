@@ -170,6 +170,10 @@ func TestCacheWriteTTLPoliciesPreserveAccountingAndWireUsage(t *testing.T) {
 	require.Zero(t, effective.CacheCreation30mInputTokens)
 	require.Zero(t, effective.CacheCreation12hInputTokens)
 	require.Equal(t, 800, openAIUsageTokens(effective).InputTokens)
+	native := OpenAIUsage{InputTokens: 1000, CacheCreationInputTokens: 300, CacheCreation5mTokens: 100, CacheCreation1hTokens: 200}
+	nativeTokens := TransferOpenAICacheWriteToInput(native, true).billingUsageTokens()
+	require.Zero(t, nativeTokens.CacheCreationTokens)
+	require.Equal(t, 1000, nativeTokens.InputTokens)
 	converted := TransferOpenAINormalInputToCacheWrite(raw, 50)
 	require.Equal(t, 550, converted.CacheCreationInputTokens)
 	require.Equal(t, 350, converted.CacheCreation30mInputTokens)
@@ -200,6 +204,27 @@ func TestCacheWriteTTLPoliciesPreserveAccountingAndWireUsage(t *testing.T) {
 	require.EqualValues(t, 550, gjson.GetBytes(out, "usage.input_tokens_details.cache_write_tokens").Int())
 	require.EqualValues(t, 350, gjson.GetBytes(out, "usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens").Int())
 	require.EqualValues(t, 200, gjson.GetBytes(out, "usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens").Int())
+}
+
+func TestGroupTransferThenAccountRewriteAcrossPartialUsage(t *testing.T) {
+	execution := &OpenAIUsagePolicyExecution{
+		group: OpenAICacheReadPolicy{TransferCacheWriteToInput: true},
+		account: OpenAINormalInputCacheSelection{
+			Enabled: true, TransferMode: domain.OpenAINormalInputCacheTransferModeExact, KeepTokens: 500,
+		},
+	}
+	wire := NewOpenAIUsagePolicyWireTransformer(execution, false)
+	partial := wire.Transform([]byte(`{"usage":{"input_tokens_details":{"cached_tokens":200,"cache_write_tokens":300,"cache_write_tokens_details":{"ttl_30m_tokens":100,"ttl_12h_tokens":200}}}}`))
+	require.Contains(t, string(partial), `"cache_write_tokens":0`)
+	require.Contains(t, string(partial), `"ttl_12h_tokens":0`)
+
+	// The account creates the same aggregate as upstream, all at the short TTL.
+	final := wire.TransformSSEEvent([]byte("data: " +
+		`{"usage":{"input_tokens":1000,"input_tokens_details":{"cache_write_tokens":300,"cache_write_tokens_details":{"ttl_30m_tokens":100,"ttl_12h_tokens":200}}}}` + "\n\n"))
+	require.Contains(t, string(final), `"cache_write_tokens":300`)
+	require.Contains(t, string(final), `"ttl_30m_tokens":300`)
+	require.Contains(t, string(final), `"ttl_12h_tokens":0`)
+	require.Contains(t, string(final), `"cached_tokens":200`)
 }
 
 func TestAccountNormalInputCachePolicyUpdatesJSONAndAnthropicWireUsage(t *testing.T) {
@@ -346,14 +371,48 @@ func TestAccountNormalInputCacheRecordUsageUsesCapturedSelectionAndRawUpstreamAc
 	require.Equal(t, 100, logs.lastLog.CacheReadTokens)
 	require.Equal(t, 500, logs.lastLog.CacheCreationTokens)
 	require.NotNil(t, logs.lastLog.CacheReadAdjustment)
-	require.Equal(t, 3, logs.lastLog.CacheReadAdjustment.Version)
+	require.Equal(t, 4, logs.lastLog.CacheReadAdjustment.Version)
 	require.Equal(t, raw, logs.lastLog.CacheReadAdjustment.Raw)
 	require.Equal(t, &selection, logs.lastLog.CacheReadAdjustment.AccountPolicy)
-	require.NotNil(t, logs.lastLog.CacheReadAdjustment.AccountEffective)
-	require.Equal(t, 500, logs.lastLog.CacheReadAdjustment.AccountEffective.CacheCreationInputTokens)
+	require.Equal(t, &raw, logs.lastLog.CacheReadAdjustment.GroupEffective)
+	require.Nil(t, logs.lastLog.CacheReadAdjustment.AccountEffective)
+	require.Equal(t, 500, logs.lastLog.CacheReadAdjustment.Effective.CacheCreationInputTokens)
 	require.Equal(t, logs.lastLog.CacheReadAdjustment.UpstreamCost, billing.lastCmd.AccountQuotaCost)
 	require.NotNil(t, logs.lastLog.AccountStatsCost)
 	require.Equal(t, logs.lastLog.CacheReadAdjustment.UpstreamCost, *logs.lastLog.AccountStatsCost)
+}
+
+func TestAccountNormalInputCacheMissUsesGroupUsageForRetryAndBilling(t *testing.T) {
+	user := &User{ID: 31}
+	groupID := int64(34)
+	key := &APIKey{ID: 32, User: user, GroupID: &groupID, Group: &Group{
+		ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1,
+		OpenAIExperimentalFeaturesEnabled: true, TransferCacheWriteToInput: true,
+	}}
+	account := &Account{ID: 33, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		OpenAIExperimentalFeaturesEnabled: true,
+		OpenAINormalInputCacheRules:       []domain.OpenAINormalInputCacheRule{{TransferPercent: 50, ProbabilityPercent: 50}},
+	}
+	execution := NewOpenAIUsagePolicyExecution(key)
+	draws := 0
+	execution.roll = func(int) int {
+		draws++
+		return 99
+	}
+	execution.BindAccount(account)
+	execution.BindAccount(account)
+	require.Equal(t, 1, draws)
+	// Any accidental redraw during billing would now be guaranteed to match.
+	account.OpenAINormalInputCacheRules[0].ProbabilityPercent = 100
+	result := &OpenAIForwardResult{RequestID: "account-policy-miss", Model: "gpt-5.1",
+		Usage: OpenAIUsage{InputTokens: 1000, CacheCreationInputTokens: 100}, UsagePolicy: execution.Snapshot()}
+	logs := &openAIRecordUsageLogRepoStub{inserted: true}
+	svc := newOpenAIRecordUsageServiceForTest(logs, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+	svc.usageBillingRepo = &openAIRecordUsageBillingRepoStub{}
+	require.NoError(t, svc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{Result: result, APIKey: key, User: user, Account: account}))
+	require.Equal(t, 1000, logs.lastLog.InputTokens)
+	require.Zero(t, logs.lastLog.CacheCreationTokens)
+	require.Nil(t, logs.lastLog.CacheReadAdjustment.AccountPolicy)
 }
 
 func TestCacheReadPrivateErrorDetails(t *testing.T) {

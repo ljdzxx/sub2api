@@ -11,7 +11,7 @@ OpenAI API Key 上游账号有独立的 `openai_experimental_features_enabled` �
 - `keep_tokens`：`exact` 模式下，保留多少普通输入 Tokens 不动，其余全部转入写缓存；非负整数，默认 0（即全部转写）。
 - `probability_percent`：本条规则被抽中的概率，整数 1–100；所有规则的概率之和不得大于 100。每次只选一条规则，不是依次独立触发。
 
-概率之和小于 100 时，未覆盖的概率区间不做任何转写，保持上游原始 usage。
+概率之和小于 100 时，落在未覆盖区间的请求直接使用分组处理后的用量。
 
 例如“90% 的请求转移一半普通输入，10% 不转移”应配置：
 
@@ -33,16 +33,16 @@ OpenAI API Key 上游账号有独立的 `openai_experimental_features_enabled` �
 实现使用 `math/rand/v2.IntN(100)`，没有为账号、会话或请求设置固定种子。每个 HTTP 请求独立抽样；Responses WebSocket 的连接池、透传、HTTP 桥接模式均按每轮请求重新抽样。同一轮、同一账号的重试复用已选规则，响应改写与计费也使用同一选择。90% 是长期抽样概率，不保证每连续 10 次必有 9 次命中。
 
 ```text
-可转移普通输入 = max(0, 原始总输入 - 原始读缓存 - 原始写缓存)
+可转移普通输入 = max(0, 分组处理后总输入 - 分组处理后读缓存 - 分组处理后写缓存)
 percent: 新增写缓存 = floor(可转移普通输入 × transfer_percent / 100)
 exact:   新增写缓存 = max(0, 可转移普通输入 - keep_tokens)
 ```
 
-总输入与读缓存不变。抽中 0% 转移规则、未命中任何规则、没有可转移普通输入、`keep_tokens` 已覆盖全部可转移输入、或新增写缓存不足 1 Token，都会使写缓存保持原值。
+账号转写仅调整普通输入和写缓存。抽中 0% 转移规则、未命中任何规则、没有可转移普通输入、`keep_tokens` 已覆盖全部可转移输入、或新增写缓存不足 1 Token 时，最终用量等于分组处理后的用量。
 
 ## 处理顺序
 
-每个请求都以上游返回的原始 usage 为基础，先执行账号级普通输入转写缓存，再依次执行分组的缓存命中率扣减、读缓存放大、写缓存转移。分组策略基于账号调整后的 usage 执行。因此，分组开启“转移写缓存至普通输入”时，也会清零账号策略刚转出的写缓存；最终写缓存为 0 不等于账号概率未命中。
+以每个请求的上游原始用量为基础，先依次执行分组的缓存命中率扣减、读缓存放大、写缓存转移，再按命中的账号规则将普通输入转入写缓存。例如，总输入 1000、读缓存 100、写缓存 100 时，分组开启“转移写缓存至普通输入”会得到 900 个普通输入 Tokens。此时若账号命中 50% 转写规则，最终普通输入为 450、读缓存为 100、写缓存为 450。
 
 Responses 的 `response.completed` 事件包含 `response.usage` 时，`response.usage.input_tokens_details.cached_tokens` 始终输出为数值；没有缓存命中或策略扣减后归零时返回 `0`，不省略字段。此兼容处理也适用于未启用实验策略的 HTTP/SSE 和 WebSocket 响应，仅作用于客户端输出，不改变上游用量记录；上游未提供 usage 时不会凭空生成用量。
 
@@ -88,21 +88,21 @@ Responses 的 `response.completed` 事件包含 `response.usage` 时，`response
 
 HTTP JSON、SSE、Responses WebSocket 和 Messages 协议转换都在最终客户端写出边界使用调整后 usage。用户余额、订阅、API Key 额度和用户金额限额使用调整后费用；上游账号额度与账号成本统计仍使用原始 usage。
 
-存在有效账号规则选择或生效的分组子策略时，请求保存 `usage_logs.cache_read_adjustment`，包含原始/应计 usage、扣减百分点、放大百分比、放大门槛、写缓存转移开关和原始用量费用。账号策略还保存 `account_policy` 和账号阶段的 `account_effective`，抽中 0% 转移规则时也会保存。管理员可在使用记录、汇总和导出中查看；普通用户 DTO 不暴露实验策略或原始快照。
+存在有效账号规则选择或生效的分组子策略时，请求保存 `usage_logs.cache_read_adjustment`，包含原始/应计 usage、扣减百分点、放大百分比、放大门槛、写缓存转移开关和原始用量费用。命中账号规则（包括 0% 转移）时，版本 4 的审计记录保存 `account_policy` 和分组处理后的 `group_effective`。历史版本 3 的 `account_effective` 表示旧顺序下账号先执行后的用量。管理员可在使用记录、汇总和导出中查看；普通用户 DTO 不暴露实验策略或原始快照。
 
 关闭分组总开关会停止新请求的分组级 OpenAI 实验性用量调整，账号级策略由账号自己的开关控制；两者均不改写历史账单和快照。已建立的长连接需要重连后才读取新配置。
 
 ## 排查“设置 90% 但大量无转写”
 
-先限定同一个上游 `account_id`、规则未变更的时间段，必要时再按分组和 HTTP/WS 拆分。不要只按最终 `cache_creation_tokens > 0` 统计概率；上游本来可能已有写缓存，后续分组策略也可能清零写缓存。管理员使用记录的“缓存用量调整明细”及 `usage_logs.cache_read_adjustment` 可区分以下情况：
+先限定同一个上游 `account_id`、规则未变更的时间段，必要时再按分组和 HTTP/WS 拆分。上游本来可能已有写缓存，判断账号是否新增写缓存需要比较账号执行前后的用量。管理员使用记录的“缓存用量调整明细”及 `usage_logs.cache_read_adjustment` 可区分以下情况：
 
 | 审计字段 | 判断方式 |
 | --- | --- |
 | `account_policy` | 缺失表示该记录没有捕获到有效的账号规则选择；检查实际路由账号、开关、账号类型、部署版本及旧连接配置，不能将其计作随机未命中。 |
 | `account_policy.transfer_mode` | `percent` 或缺失表示按比例档位；`exact` 表示精确档位，此时看 `keep_tokens`。 |
 | `account_policy.transfer_percent` / `keep_tokens` | `percent` 模式下 `transfer_percent` 为 0 表示抽中了不转移档位，大于 0 表示抽中了转移档位；`exact` 模式下 `keep_tokens` 不小于可转移普通输入时等价于不转写。对应的 `probability_percent` 是该档配置概率。 |
-| `raw` 与 `account_effective` | 比较两者的 `cache_creation_input_tokens`，得到账号阶段实际新增写缓存；抽中但增量为 0 时，检查可转移普通输入及向下取整。JSON 省略的 Token 字段按 0 读取。 |
-| `transfer_cache_write_to_input` 与 `effective` | 为 true 时，分组会把账号阶段的写缓存转回普通输入；通过 `account_effective` 与 `effective` 对比确认。 |
+| `group_effective` 与 `effective`（版本 4） | 两者的 `cache_creation_input_tokens` 之差为账号实际新增的写缓存。分组开启写缓存转移时，账号阶段的起始写缓存为 0。JSON 省略的 Token 字段按 0 读取。 |
+| `raw` 与 `account_effective`（历史版本 3） | 两者的写缓存之差为旧顺序下账号新增的写缓存。分组随后开启写缓存转移时，最终 `effective` 的写缓存为 0。 |
 
 统计“转移档位命中率”时，分母应为带有效 `account_policy` 的记录数，分子为实际发生转写的记录数（`percent` 模式下 `transfer_percent > 0`；`exact` 模式下可转移普通输入大于 `keep_tokens`）；期望值不超过所有非零转移档位的 `probability_percent` 之和，差额来自未覆盖的概率区间。账号策略缺失的记录应另外统计。账号规则发生变化后，已建立的 WS 会话仍持有建连时的账号配置，需重连后再观察新配置。
 

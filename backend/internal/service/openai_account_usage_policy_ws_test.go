@@ -118,7 +118,7 @@ func TestOpenAIAccountUsagePolicyWSTurns(t *testing.T) {
 				payload, err := readPassthroughLifecycleFrame(t, client, 3*time.Second)
 				require.NoError(t, err)
 				require.Equal(t, fmt.Sprintf("resp_policy_%d", i+1), gjson.GetBytes(payload, "response.id").String())
-				require.EqualValues(t, 100+400*i, gjson.GetBytes(payload, "response.usage.input_tokens_details.cache_write_tokens").Int())
+				require.EqualValues(t, 100+450*i, gjson.GetBytes(payload, "response.usage.input_tokens_details.cache_write_tokens").Int())
 				require.EqualValues(t, 1200, gjson.GetBytes(payload, "response.usage.input_tokens").Int())
 				require.EqualValues(t, 200, gjson.GetBytes(payload, "response.usage.input_tokens_details.cached_tokens").Int())
 			}
@@ -146,10 +146,10 @@ func TestOpenAIAccountUsagePolicyWSTurns(t *testing.T) {
 					require.NoError(t, billing.RecordUsage(context.Background(), &OpenAIRecordUsageInput{
 						Result: result, APIKey: key, User: user, Account: account,
 					}))
-					require.Equal(t, 100+400*i, logs.lastLog.CacheCreationTokens)
+					require.Equal(t, 100+450*i, logs.lastLog.CacheCreationTokens)
 					require.Equal(t, 200, logs.lastLog.CacheReadTokens)
-					require.Equal(t, 900-400*i, logs.lastLog.InputTokens)
-					require.Equal(t, 100+400*i, logs.lastLog.CacheReadAdjustment.AccountEffective.CacheCreationInputTokens)
+					require.Equal(t, 900-450*i, logs.lastLog.InputTokens)
+					require.Equal(t, 100, logs.lastLog.CacheReadAdjustment.GroupEffective.CacheCreationInputTokens)
 				default:
 					t.Fatal("missing completed turn result")
 				}

@@ -48,8 +48,13 @@ func (s OpenAIUsagePolicySnapshot) HasAdjustments() bool {
 }
 
 func (s OpenAIUsagePolicySnapshot) Apply(raw OpenAIUsage) (OpenAIUsage, OpenAIUsage) {
-	accountEffective := s.Account.Apply(raw)
-	return accountEffective, ApplyOpenAICacheReadPolicy(accountEffective, s.Group)
+	groupEffective := ApplyOpenAICacheReadPolicy(raw, s.Group)
+	effective := s.Account.Apply(groupEffective)
+	if s.Group.TransferCacheWriteToInput && effective.CacheCreationInputTokens > 0 {
+		// All remaining writes were created by the account rule at the short TTL.
+		effective.CacheCreation30mInputTokens = effective.CacheCreationInputTokens
+	}
+	return groupEffective, effective
 }
 
 type OpenAIUsagePolicyExecution struct {
@@ -85,7 +90,7 @@ func (e *OpenAIUsagePolicyExecution) bindAccount(account *Account, newTurn bool)
 		e.account = OpenAINormalInputCacheSelection{}
 		return
 	}
-	if !newTurn && e.account.Enabled && e.account.AccountID == account.ID {
+	if !newTurn && e.account != (OpenAINormalInputCacheSelection{}) && e.account.AccountID == account.ID {
 		return
 	}
 	roll := e.roll
@@ -94,7 +99,8 @@ func (e *OpenAIUsagePolicyExecution) bindAccount(account *Account, newTurn bool)
 	}
 	rule, ok := selectOpenAINormalInputCacheRule(account.OpenAINormalInputCacheRules, roll(100))
 	if !ok {
-		e.account = OpenAINormalInputCacheSelection{}
+		// Remember an unmatched draw so retries and billing reuse the group-only result.
+		e.account = OpenAINormalInputCacheSelection{AccountID: account.ID}
 		return
 	}
 	e.account = OpenAINormalInputCacheSelection{

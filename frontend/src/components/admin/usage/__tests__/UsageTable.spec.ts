@@ -142,6 +142,23 @@ it('hides cache audit in the shared user table even if extra fields are supplied
   wrapper.unmount()
 })
 
+it('shows cache writes immediately before and after the account rule for both audit versions', () => {
+  const raw = { input_tokens: 1000, cache_creation_input_tokens: 100 }
+  const groupEffective = { input_tokens: 1000 }
+  const current = { version: 4, percent: 0, raw, group_effective: groupEffective,
+    effective: { input_tokens: 1000, cache_creation_input_tokens: 450 }, upstream_cost: 0 }
+  const historical = { version: 3, percent: 0, raw, account_effective: { input_tokens: 1000, cache_creation_input_tokens: 500 },
+    effective: groupEffective, upstream_cost: 0 }
+  const wrapper = mount(UsageTable, {
+    props: { data: [{ request_id: 'current', cache_read_adjustment: current }, { request_id: 'historical', cache_read_adjustment: historical }],
+      columns: [], showCacheReadAudit: true },
+    global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+  })
+  expect(wrapper.get('[data-request-id="current"] details').text()).toContain('0 → 450')
+  expect(wrapper.get('[data-request-id="historical"] details').text()).toContain('100 → 500')
+  wrapper.unmount()
+})
+
 const baseImageRow = {
   request_id: 'req-admin-image',
   model: 'gpt-image-2',

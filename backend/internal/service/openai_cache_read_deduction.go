@@ -19,6 +19,7 @@ type CacheReadAdjustment struct {
 	AccountPolicy               *OpenAINormalInputCacheSelection `json:"account_policy,omitempty"`
 	Raw                         OpenAIUsage                      `json:"raw"`
 	AccountEffective            *OpenAIUsage                     `json:"account_effective,omitempty"`
+	GroupEffective              *OpenAIUsage                     `json:"group_effective,omitempty"`
 	Effective                   OpenAIUsage                      `json:"effective"`
 	UpstreamCost                float64                          `json:"upstream_cost"`
 }
@@ -100,6 +101,8 @@ func TransferOpenAICacheWriteToInput(raw OpenAIUsage, enabled bool) OpenAIUsage 
 	}
 	out := raw
 	out.CacheCreationInputTokens = 0
+	out.CacheCreation5mTokens = 0
+	out.CacheCreation1hTokens = 0
 	out.CacheCreation30mInputTokens = 0
 	out.CacheCreation12hInputTokens = 0
 	return out

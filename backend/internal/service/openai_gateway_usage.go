@@ -309,12 +309,12 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if usagePolicy.Group == (OpenAICacheReadPolicy{}) {
 		usagePolicy.Group = OpenAICacheReadPolicyForKey(apiKey)
 	}
-	if !usagePolicy.Account.Enabled && account != nil && account.OpenAIExperimentalFeaturesEnabled {
+	if usagePolicy.Account == (OpenAINormalInputCacheSelection{}) && account != nil && account.OpenAIExperimentalFeaturesEnabled {
 		execution := NewOpenAIUsagePolicyExecution(apiKey)
 		execution.BindAccount(account)
 		usagePolicy = execution.Snapshot()
 	}
-	accountEffectiveUsage, effectiveUsage := usagePolicy.Apply(rawResult.Usage)
+	groupEffectiveUsage, effectiveUsage := usagePolicy.Apply(rawResult.Usage)
 	result.Usage = effectiveUsage
 
 	// OpenAI input_tokens 是总输入，包含缓存读取和缓存写入明细。
@@ -644,13 +644,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if usagePolicy.HasAdjustments() {
 		version := 2
 		var accountPolicy *OpenAINormalInputCacheSelection
-		var accountEffective *OpenAIUsage
+		var groupEffective *OpenAIUsage
 		if usagePolicy.Account.Enabled {
-			version = 3
-			selection := usagePolicy.Account
-			accountPolicy = &selection
-			intermediate := accountEffectiveUsage
-			accountEffective = &intermediate
+			version = 4
+			accountPolicy = &usagePolicy.Account
+			groupEffective = &groupEffectiveUsage
 		}
 		usageLog.CacheReadAdjustment = &CacheReadAdjustment{Version: version,
 			Percent:                     usagePolicy.Group.DeductionPercent,
@@ -658,7 +656,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			AmplificationMinInputTokens: usagePolicy.Group.AmplificationMinInputTokens,
 			TransferCacheWriteToInput:   usagePolicy.Group.TransferCacheWriteToInput,
 			AccountPolicy:               accountPolicy,
-			AccountEffective:            accountEffective,
+			GroupEffective:              groupEffective,
 			Raw:                         rawResult.Usage, Effective: result.Usage, UpstreamCost: upstreamCost}
 		logger.L().Info("openai.cache_read_deduction", zap.String("component", "audit.cache_read_deduction"), zap.String("request_id", requestID),
 			zap.Int64("api_key_id", apiKey.ID), zap.Any("group_id", apiKey.GroupID),

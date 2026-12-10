@@ -190,7 +190,12 @@
                 }
               ) }}
             </div>
-            <div v-if="row.cache_read_adjustment.account_effective">
+            <div v-if="row.cache_read_adjustment.group_effective">
+              {{ t('admin.accounts.openai.experimentalUsagePolicy.auditCacheWrite') }}:
+              {{ row.cache_read_adjustment.group_effective.cache_creation_input_tokens ?? 0 }} →
+              {{ row.cache_read_adjustment.effective.cache_creation_input_tokens ?? 0 }}
+            </div>
+            <div v-else-if="row.cache_read_adjustment.account_effective">
               {{ t('admin.accounts.openai.experimentalUsagePolicy.auditCacheWrite') }}:
               {{ row.cache_read_adjustment.raw.cache_creation_input_tokens ?? 0 }} →
               {{ row.cache_read_adjustment.account_effective.cache_creation_input_tokens ?? 0 }}

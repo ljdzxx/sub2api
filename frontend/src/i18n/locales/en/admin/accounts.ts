@@ -691,7 +691,7 @@ export default {
         apiKeyHint: 'Your OpenAI API Key',
         experimentalUsagePolicy: {
           title: 'OpenAI experimental feature policy',
-          hint: 'The account policy runs first; the group policy then uses the account-adjusted usage.',
+          hint: 'The group policy runs first. A matching account rule converts ordinary input tokens to cache writes using the group-adjusted usage.',
           enabled: 'Enable account-level OpenAI experimental feature policy',
           transferMode: 'Transfer mode',
           transferValue: 'Transfer percent / kept tokens',

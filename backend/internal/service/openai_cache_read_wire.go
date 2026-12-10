@@ -175,7 +175,7 @@ func (t *CacheReadWireTransformer) transformUsage(body []byte) []byte {
 		// Clear any provisional cache-write detail before the incomplete-usage
 		// branch below; otherwise streaming providers that report cache creation
 		// ahead of input_tokens can leak the raw value to the downstream client.
-		if policy.Group.TransferCacheWriteToInput {
+		if !t.haveInput && policy.Group.TransferCacheWriteToInput {
 			for _, key := range cacheWritePaths {
 				if usage.Get(key).Exists() {
 					set(key, 0)
@@ -201,7 +201,7 @@ func (t *CacheReadWireTransformer) transformUsage(body []byte) []byte {
 			continue
 		}
 		_, effective := policy.Apply(raw)
-		if effective.CacheCreationInputTokens != raw.CacheCreationInputTokens {
+		if policy.Group.TransferCacheWriteToInput || effective.CacheCreationInputTokens != raw.CacheCreationInputTokens {
 			for _, prefix := range []string{"input_tokens_details", "prompt_tokens_details"} {
 				details := prefix + ".cache_write_tokens_details"
 				if usage.Get(details).IsObject() {

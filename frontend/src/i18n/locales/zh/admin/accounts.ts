@@ -821,7 +821,7 @@ export default {
         apiKeyHint: '您的 OpenAI API Key',
         experimentalUsagePolicy: {
           title: 'OpenAI 实验性功能策略',
-          hint: '账号策略先执行；分组策略会基于账号调整后的用量继续执行。',
+          hint: '分组策略先执行。账号规则命中后，按分组调整后的普通输入量转写缓存。',
           enabled: '启用账号级 OpenAI 实验性功能策略',
           transferMode: '转写模式',
           transferValue: '转写比例 / 保留 Tokens',

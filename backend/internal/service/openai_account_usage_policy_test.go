@@ -229,17 +229,17 @@ func TestTransferOpenAINormalInputToCacheWriteTruncatesFractionalTokens(t *testi
 	require.Equal(t, 4, effective.InputTokens-effective.CacheReadInputTokens-effective.CacheCreationInputTokens)
 }
 
-func TestOpenAIUsagePolicySnapshotAppliesAccountBeforeGroup(t *testing.T) {
+func TestOpenAIUsagePolicySnapshotAppliesGroupBeforeAccount(t *testing.T) {
 	raw := OpenAIUsage{InputTokens: 1000, CacheReadInputTokens: 100, CacheCreationInputTokens: 100}
 	policy := OpenAIUsagePolicySnapshot{
 		Account: OpenAINormalInputCacheSelection{Enabled: true, TransferPercent: 50, ProbabilityPercent: 100},
 		Group:   OpenAICacheReadPolicy{TransferCacheWriteToInput: true},
 	}
 
-	accountEffective, finalEffective := policy.Apply(raw)
+	groupEffective, finalEffective := policy.Apply(raw)
 
-	require.Equal(t, 500, accountEffective.CacheCreationInputTokens)
-	require.Zero(t, finalEffective.CacheCreationInputTokens)
+	require.Zero(t, groupEffective.CacheCreationInputTokens)
+	require.Equal(t, 450, finalEffective.CacheCreationInputTokens)
 	require.Equal(t, 1000, finalEffective.InputTokens)
 	require.Equal(t, 100, finalEffective.CacheReadInputTokens)
 }
@@ -253,10 +253,10 @@ func TestOpenAIUsagePolicySnapshotAppliesExactAccountRule(t *testing.T) {
 		},
 	}
 
-	accountEffective, finalEffective := policy.Apply(raw)
+	groupEffective, finalEffective := policy.Apply(raw)
 
-	require.Equal(t, 897, accountEffective.CacheCreationInputTokens)
-	require.Equal(t, accountEffective, finalEffective)
+	require.Equal(t, raw, groupEffective)
+	require.Equal(t, 897, finalEffective.CacheCreationInputTokens)
 }
 
 func TestOpenAIUsagePolicyExecutionBindsOneAccountSelection(t *testing.T) {

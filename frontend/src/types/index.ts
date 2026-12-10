@@ -1979,6 +1979,7 @@ export interface CacheReadAdjustment {
     probability_percent: number
   }
   raw: { input_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; image_cache_read_tokens?: number }
+  group_effective?: CacheReadAdjustment['raw']
   account_effective?: { input_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; image_cache_read_tokens?: number }
   effective: { input_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; image_cache_read_tokens?: number }
   upstream_cost: number
