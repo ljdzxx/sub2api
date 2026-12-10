@@ -110,7 +110,7 @@ func isOpenAIRequestBodyJSONValidated(c *gin.Context) bool {
 // Codex 0.149.0 needs a single advertised effort to directly select a visible
 // non-reasoning model. Treat that catalog-only "none" value as omission for
 // compatible upstreams, while preserving official OpenAI request semantics.
-func filterOpenAIResponsesNoneReasoningEffortForAccount(account *Account, body []byte) ([]byte, error) {
+func filterOpenAIResponsesNoneReasoningEffortForAccount(account *Account, body []byte, mapped mappedEffortFields) ([]byte, error) {
 	if len(body) == 0 || shouldPreserveOpenAIResponsesNoneReasoningEffort(account) {
 		return body, nil
 	}
@@ -149,8 +149,8 @@ func filterOpenAIResponsesNoneReasoningEffortForAccount(account *Account, body [
 		return !seenReasoning || !seenNestedEffort || !seenReasoningEffort
 	})
 
-	dropNestedNone := effortVal.Type == gjson.String && strings.EqualFold(strings.TrimSpace(effortVal.String()), "none")
-	dropTopNone := reasoningEffort.Type == gjson.String && strings.EqualFold(strings.TrimSpace(reasoningEffort.String()), "none")
+	dropNestedNone := !mapped.nested && effortVal.Type == gjson.String && strings.EqualFold(strings.TrimSpace(effortVal.String()), "none")
+	dropTopNone := !mapped.flat && reasoningEffort.Type == gjson.String && strings.EqualFold(strings.TrimSpace(reasoningEffort.String()), "none")
 	dropEmptyReasoning := reasoning.IsObject() && !gjsonObjectHasMembers(reasoning)
 	if !dropNestedNone && !dropTopNone && !dropEmptyReasoning {
 		return body, nil
@@ -193,18 +193,18 @@ func gjsonObjectHasMembers(value gjson.Result) bool {
 	return has
 }
 
-func deleteOpenAIResponsesNoneReasoningEffortFromObject(account *Account, body map[string]any) {
+func deleteOpenAIResponsesNoneReasoningEffortFromObject(account *Account, body map[string]any, mapped mappedEffortFields) {
 	if body == nil || shouldPreserveOpenAIResponsesNoneReasoningEffort(account) {
 		return
 	}
-	if effort, ok := body["reasoning_effort"].(string); ok && strings.EqualFold(strings.TrimSpace(effort), "none") {
+	if effort, ok := body["reasoning_effort"].(string); !mapped.flat && ok && strings.EqualFold(strings.TrimSpace(effort), "none") {
 		delete(body, "reasoning_effort")
 	}
 	reasoning, ok := body["reasoning"].(map[string]any)
 	if !ok {
 		return
 	}
-	if effort, ok := reasoning["effort"].(string); ok && strings.EqualFold(strings.TrimSpace(effort), "none") {
+	if effort, ok := reasoning["effort"].(string); !mapped.nested && ok && strings.EqualFold(strings.TrimSpace(effort), "none") {
 		delete(reasoning, "effort")
 	}
 	if len(reasoning) == 0 {
@@ -3404,11 +3404,20 @@ func validateGPT61CompatRequest(body []byte, model string) error {
 }
 
 func validateGPT61RawEffort(body []byte, model string) error {
+	return validateGPT61RawEffortFields(body, model, false)
+}
+
+func validateGPT61RawEffortFields(body []byte, model string, mappedMessagesNone bool) error {
 	if !openai.IsGPT61SolModelSpelling(model) && !openai.IsGPT61TerraModelSpelling(model) && openai.GPT62ModelID(model) == "" {
 		return nil
 	}
 	for _, path := range []string{"reasoning.effort", "reasoning_effort", "output_config.effort"} {
-		if err := openai.ValidateGPT61ReasoningEffort(model, gjson.GetBytes(body, path).String()); err != nil {
+		effort := gjson.GetBytes(body, path).String()
+		if mappedMessagesNone && path == "output_config.effort" && strings.EqualFold(strings.TrimSpace(effort), "none") {
+			// The Messages bridge validates the effective effort after account mapping.
+			continue
+		}
+		if err := openai.ValidateGPT61ReasoningEffort(model, effort); err != nil {
 			return err
 		}
 	}

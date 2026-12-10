@@ -830,6 +830,9 @@ func userFacingReasoningEffort(l *service.UsageLog) *string {
 		return nil
 	}
 	if requested := strings.TrimSpace(derefString(l.RequestedReasoningEffort)); requested != "" {
+		if requested == service.OmittedReasoningEffort {
+			return nil
+		}
 		return &requested
 	}
 	return l.ReasoningEffort

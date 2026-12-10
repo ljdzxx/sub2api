@@ -2282,6 +2282,10 @@
       </div>
 
       <GeminiUsagePolicyField v-if="account?.platform === 'gemini' && account.type === 'apikey'" v-model="geminiPolicy" />
+      <OpenAIReasoningEffortMappingField
+        v-if="account?.platform === 'openai' && account?.type === 'apikey'"
+        v-model="reasoningEffortMapping"
+      />
       <OpenAIExperimentalUsagePolicyField
         v-if="account?.platform === 'openai' && account?.type === 'apikey'"
         v-model:enabled="openAIExperimentalFeaturesEnabled"
@@ -3485,6 +3489,7 @@ import FaultFallbackOnlyField from '@/components/account/FaultFallbackOnlyField.
 import { OPENAI_FAULT_FALLBACK_ONLY, DEFAULT_FAULT_FALLBACK_STATUS_CODES, formatFaultFallbackStatusCodes, parseFaultFallbackStatusCodes, formatFaultFallbackKeywords, parseFaultFallbackKeywords, getFaultFallbackMatchMode, withAccountFaultFallback, type FaultFallbackMatchMode } from '@/utils/accountFaultFallback'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
+import OpenAIReasoningEffortMappingField from './OpenAIReasoningEffortMappingField.vue'
 import OpenAIExperimentalUsagePolicyField from '@/components/account/OpenAIExperimentalUsagePolicyField.vue'
 import GeminiUsagePolicyField from './GeminiUsagePolicyField.vue'
 import { geminiPolicyKey, geminiUsagePolicy, validGeminiUsagePolicy } from './geminiUsagePolicy'
@@ -4273,6 +4278,7 @@ const openAICompactMode = ref<OpenAICompactMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
 const openAIImagesUrlToB64JsonEnabled = ref(false)
+const reasoningEffortMapping = ref<Record<string, string>>({})
 const openAIExperimentalFeaturesEnabled = ref(false)
 const geminiPolicy = ref(geminiUsagePolicy())
 const openAINormalInputCacheRules = ref<OpenAINormalInputCacheRule[]>([])
@@ -4806,6 +4812,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   openAICompactMode.value = 'auto'
   openAIResponsesMode.value = 'auto'
   openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
+  reasoningEffortMapping.value = {}
   openAICompactModelMappings.value = []
   openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
   openaiAPIKeyResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
@@ -4872,6 +4879,9 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         : 'off')
     }
     const credentials = newAccount.credentials as Record<string, unknown> | undefined
+    if (newAccount.type === 'apikey') {
+      reasoningEffortMapping.value = { ...(credentials?.reasoning_effort_mapping as Record<string, string> | undefined) }
+    }
     const compactMappings = credentials?.compact_model_mapping as Record<string, string> | undefined
     if (compactMappings && typeof compactMappings === 'object') {
       openAICompactModelMappings.value = Object.entries(compactMappings).map(([from, to]) => ({ from, to }))
@@ -5977,6 +5987,11 @@ const handleSubmit = async () => {
         newCredentials.model_mapping = currentCredentials.model_mapping
       }
       if (props.account.platform === 'openai') {
+        if (Object.keys(reasoningEffortMapping.value).length) {
+          newCredentials.reasoning_effort_mapping = { ...reasoningEffortMapping.value }
+        } else {
+          delete newCredentials.reasoning_effort_mapping
+        }
         applyOpenAIEndpointCapabilities(newCredentials)
         const compactModelMapping = buildModelMappingObject('mapping', [], openAICompactModelMappings.value)
         if (compactModelMapping) {

@@ -824,6 +824,9 @@ export default {
         compactModeAuto: 'Auto',
         compactModeForceOn: 'Force On',
         compactModeForceOff: 'Force Off',
+        reasoningEffortMapping: 'Reasoning effort mapping',
+        reasoningEffortMappingHint: 'Choose the upstream effort for each requested level. “-” matches an omitted effort or none. An explicit none rule takes precedence. Admin usage records show both levels. Users see the requested level.',
+        keepReasoningEffort: 'Keep requested effort',
         compactModelMapping: 'Compact-only model mapping',
         compactModelMappingDesc:
           'Only applies to /responses/compact. Use this when the upstream compact endpoint requires a special compact model.',

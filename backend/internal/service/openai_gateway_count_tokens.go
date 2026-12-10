@@ -72,7 +72,11 @@ func (s *OpenAIGatewayService) ForwardResponsesInputTokens(
 		return fmt.Errorf("responses input_tokens: get access token: %w", err)
 	}
 
-	upstreamBody := ReplaceModelInBody(body, prepared.UpstreamModel)
+	mappedBody, err := mapHTTPAccountReasoningEffort(c, account, body, "reasoning.effort", writeOpenAIResponsesInputTokensError)
+	if err != nil {
+		return err
+	}
+	upstreamBody := ReplaceModelInBody(mappedBody, prepared.UpstreamModel)
 	upstreamReq, err := s.buildInputTokensUpstreamRequest(ctx, c, account, upstreamBody, token)
 	if err != nil {
 		writeOpenAIResponsesInputTokensError(c, http.StatusInternalServerError, "api_error", "Failed to build request")

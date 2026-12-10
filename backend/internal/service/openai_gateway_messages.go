@@ -115,7 +115,7 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 	// 2. Model mapping
 	billingModel := resolveOpenAIForwardModel(account, normalizedModel, defaultMappedModel)
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
-	if err := validateGPT61RawEffort(body, upstreamModel); err != nil {
+	if err := validateGPT61RawEffortFields(body, upstreamModel, account.defaultReasoningEffort() != ""); err != nil {
 		writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
 	}
@@ -335,7 +335,7 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 		}
 	}
 	if account.Platform == PlatformOpenAI {
-		policyBody, changed, policyErr := ApplyOpenAIReasoningEffortPolicyFromContext(ctx, responsesBody)
+		policyBody, changed, policyErr := applyMessagesReasoningEffortPolicy(ctx, account, responsesBody, anthropicReq.OutputConfig != nil && anthropicReq.OutputConfig.Effort != "", "reasoning.effort")
 		if policyErr != nil {
 			if IsReasoningEffortPolicyDenied(policyErr) {
 				MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalPolicyDenied)
@@ -345,8 +345,11 @@ func (s *OpenAIGatewayService) forwardAsAnthropic(
 		}
 		if changed {
 			responsesBody = policyBody
-			if responsesReq.Reasoning != nil {
-				responsesReq.Reasoning.Effort = gjson.GetBytes(responsesBody, "reasoning.effort").String()
+			if effort := gjson.GetBytes(responsesBody, "reasoning.effort").Str; effort != "" {
+				if responsesReq.Reasoning == nil {
+					responsesReq.Reasoning = &apicompat.ResponsesReasoning{}
+				}
+				responsesReq.Reasoning.Effort = effort
 			}
 		}
 	}

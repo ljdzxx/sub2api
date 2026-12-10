@@ -695,7 +695,7 @@ const showIpGeoToolbar = computed(() => props.columns.some((col) => col.key === 
 const hasReasoningEffortMapping = (row: AdminUsageLog): boolean => {
   const requested = row.reasoning_effort?.trim() || ''
   const forwarded = row.upstream_reasoning_effort?.trim() || ''
-  return requested !== '' && forwarded !== '' && !reasoningEffortValuesEqual(requested, forwarded)
+  return forwarded !== '' && !reasoningEffortValuesEqual(requested, forwarded)
 }
 
 const sentUpstreamModel = (row: AdminUsageLog): string => row.upstream_model?.trim() || row.model?.trim() || ''

@@ -425,6 +425,9 @@ func normalizeOpenAILongContextBillingUpdateExtra(account *Account, input *Updat
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
+	if err := validateAccountReasoningEffortMapping(input.Platform, input.Type, input.Credentials); err != nil {
+		return nil, err
+	}
 	if _, err := readGeminiUsagePolicy(input.Platform, input.Type, accountExtra); err != nil {
 		return nil, err
 	}
@@ -749,6 +752,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	// 放在 credentials 分支之外：只改账号类型（不带 credentials）的更新同样要拦，
 	// 否则 api_key 账号改成 OAuth 后会把带变量的覆写值留在 OAuth 账号上。
+	if err := validateAccountReasoningEffortMapping(account.Platform, account.Type, account.Credentials); err != nil {
+		return nil, err
+	}
 	if err := ValidateHeaderOverrideVariableUsage(account.Type, account.Credentials); err != nil {
 		return nil, err
 	}
@@ -1257,6 +1263,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	for _, account := range cachedTargets {
 		if account == nil {
 			continue
+		}
+		if err := validateAccountReasoningEffortMapping(account.Platform, account.Type, input.Credentials); err != nil {
+			return nil, err
 		}
 		if err := ValidateHeaderOverrideVariableUsage(account.Type, input.Credentials); err != nil {
 			return nil, err

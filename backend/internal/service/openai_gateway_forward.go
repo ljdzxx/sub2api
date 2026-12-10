@@ -36,7 +36,14 @@ func (s *OpenAIGatewayService) forward(ctx context.Context, c *gin.Context, acco
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
 	}
-	filteredBody, filterErr := filterOpenAIResponsesNoneReasoningEffortForAccount(account, body)
+	mappedBody, err := mapHTTPAccountReasoningEffort(c, account, body, "reasoning.effort", writeOpenAIResponsesFallbackError)
+	if err != nil {
+		return nil, err
+	}
+	// A specifically mapped none or minimal is an upstream setting, even for
+	// relays where those incoming values normally receive compatibility fixes.
+	mappedFields := changedEffortFields(body, mappedBody)
+	filteredBody, filterErr := filterOpenAIResponsesNoneReasoningEffortForAccount(account, mappedBody, mappedFields)
 	if filterErr != nil {
 		return nil, filterErr
 	}
@@ -460,7 +467,7 @@ func (s *OpenAIGatewayService) forward(ctx context.Context, c *gin.Context, acco
 			logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Upstream model resolved: %s -> %s (account: %s, type: %s, isCodexCLI: %v)", billingModel, upstreamModel, account.Name, account.Type, isCodexCLI)
 		}
 	}
-	if requestView.ReasoningEffort == "minimal" {
+	if requestView.ReasoningEffort == "minimal" && !mappedFields.nested {
 		markPatchSet("reasoning.effort", "none")
 		logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Normalized reasoning.effort: minimal -> none (account: %s)", account.Name)
 	}
@@ -1082,7 +1089,7 @@ func (s *OpenAIGatewayService) forward(ctx context.Context, c *gin.Context, acco
 		return nil, wsErr
 	}
 
-	reasoningEffort := extractOpenAIReasoningEffortFromView(requestView, upstreamModel, billingModel, originalModel)
+	reasoningEffort := account.forwardedReasoningEffort(body, extractOpenAIReasoningEffortFromView(requestView, upstreamModel, billingModel, originalModel))
 	// 国产模型默认 effort 补充：此处 reqModel 已被 mapping 重写为 billingModel。
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, reqModel)
 	reasoningEffortValue := ""

@@ -99,6 +99,11 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	reasoningEffort := extractOpenAIReasoningEffortFromBody(body, upstreamModel, billingModel, originalModel)
 	// 国产模型默认 effort 补充：需要 mappedModel 判定，推迟到 billingModel 算出之后。
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, billingModel)
+	if account.hasReasoningEffortMapping() {
+		if latest := latestResponsesInputEffort(body); latest != "" {
+			chatReq.ReasoningEffort = latest
+		}
+	}
 	chatReq.Model = upstreamModel
 	if openai.GPT62ModelID(upstreamModel) != "" {
 		chatReq.Temperature = nil
@@ -112,6 +117,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	if err != nil {
 		return nil, fmt.Errorf("marshal chat completions fallback request: %w", err)
 	}
+	reasoningEffort = account.forwardedReasoningEffort(chatBody, reasoningEffort)
 	chatBody, err = s.applyOpenAIFastPolicyToBody(ctx, account, upstreamModel, chatBody)
 	if err != nil {
 		var blocked *OpenAIFastBlockedError

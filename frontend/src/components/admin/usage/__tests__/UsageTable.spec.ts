@@ -538,14 +538,18 @@ describe('admin UsageTable tooltip', () => {
     expect(text.includes('↳gpt-5.5-2026-01-01') || text.includes('↳ gpt-5.5-2026-01-01')).toBe(visible)
   })
 
-  it('shows requested and forwarded reasoning effort separately when they differ', () => {
+  it.each([
+    ['max', 'xhigh', 'Max', 'XHigh'],
+    [null, 'medium', '-', 'Medium'],
+    ['none', 'medium', 'None', 'Medium'],
+  ] as const)('shows requested %s and forwarded %s separately', (requested, forwarded, requestedLabel, forwardedLabel) => {
     const wrapper = mount(UsageTable, {
       props: {
         data: [{
           request_id: 'req-admin-effort-1',
           model: 'gpt-5.4',
-          reasoning_effort: 'max',
-          upstream_reasoning_effort: 'xhigh',
+          reasoning_effort: requested,
+          upstream_reasoning_effort: forwarded,
         }],
         loading: false,
         columns: [],
@@ -561,8 +565,8 @@ describe('admin UsageTable tooltip', () => {
     })
 
     const text = wrapper.text()
-    expect(text).toContain('Max')
-    expect(text).toContain('XHigh')
+    expect(text).toContain(requestedLabel)
+    expect(text).toContain(forwardedLabel)
     expect(text).toContain('↳')
   })
 

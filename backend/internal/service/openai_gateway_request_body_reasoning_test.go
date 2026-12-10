@@ -321,7 +321,7 @@ func TestFilterOpenAIResponsesNoneReasoningEffortForAccount(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := filterOpenAIResponsesNoneReasoningEffortForAccount(tt.account, []byte(tt.body))
+			got, err := filterOpenAIResponsesNoneReasoningEffortForAccount(tt.account, []byte(tt.body), mappedEffortFields{})
 			require.NoError(t, err)
 			require.Equal(t, tt.wantNested, gjson.GetBytes(got, "reasoning.effort").Exists())
 			require.Equal(t, tt.wantFlat, gjson.GetBytes(got, "reasoning_effort").Exists())
@@ -342,7 +342,7 @@ func TestFilterOpenAIResponsesNoneReasoningEffortForAccount_APIKeyAutomaticPasst
 		Extra: map[string]any{"openai_passthrough": true},
 	}
 
-	got, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, body)
+	got, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, body, mappedEffortFields{})
 
 	require.NoError(t, err)
 	require.JSONEq(t, string(body), string(got))

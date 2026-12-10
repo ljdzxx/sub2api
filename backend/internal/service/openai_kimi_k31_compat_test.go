@@ -86,10 +86,10 @@ func TestKimiK31NoneFollowsCompatibleUpstreamFilters(t *testing.T) {
 				body := map[string]any{"model": requested, "reasoning_effort": "none", "reasoning": map[string]any{"effort": "none"}}
 				payload, err := json.Marshal(body)
 				require.NoError(t, err)
-				filtered, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, payload)
+				filtered, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, payload, mappedEffortFields{})
 				require.NoError(t, err)
 				require.JSONEq(t, `{"model":"`+requested+`"}`, string(filtered))
-				deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body)
+				deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body, mappedEffortFields{})
 				require.Equal(t, map[string]any{"model": requested}, body)
 			})
 		}

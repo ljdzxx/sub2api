@@ -50,9 +50,10 @@ type openAIReasoningEffortPolicyContextKey struct{}
 type requestedReasoningEffortContextKey struct{}
 
 type openAIReasoningEffortPolicy struct {
-	maxEffort string
-	overLimit string
-	mappings  []ReasoningEffortMapping
+	accountMaxEffort string // includes the ceiling for explicitly configured account defaults
+	maxEffort        string
+	overLimit        string
+	mappings         []ReasoningEffortMapping
 }
 
 // ReasoningEffortOverLimitError is returned when a group policy is set to deny
@@ -436,20 +437,25 @@ func RequestedReasoningEffortFromContext(ctx context.Context) *string {
 // concrete target platform has been resolved to OpenAI. The policy is copied so
 // retries and asynchronous forwarding cannot observe later slice mutations.
 func WithOpenAIReasoningEffortPolicy(ctx context.Context, maxEffort string, mappings []ReasoningEffortMapping, overLimit string) context.Context {
+	return withOpenAIReasoningEffortPolicy(ctx, maxEffort, maxEffort, mappings, overLimit)
+}
+
+func withOpenAIReasoningEffortPolicy(ctx context.Context, maxEffort, accountMax string, mappings []ReasoningEffortMapping, overLimit string) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	policy := openAIReasoningEffortPolicy{
-		maxEffort: maxEffort,
-		overLimit: overLimit,
-		mappings:  append([]ReasoningEffortMapping(nil), mappings...),
-	}
-	return context.WithValue(ctx, openAIReasoningEffortPolicyContextKey{}, policy)
+	return context.WithValue(ctx, openAIReasoningEffortPolicyContextKey{}, openAIReasoningEffortPolicy{
+		maxEffort:        maxEffort,
+		accountMaxEffort: accountMax,
+		overLimit:        overLimit,
+		mappings:         append([]ReasoningEffortMapping(nil), mappings...),
+	})
 }
 
 // WithOpenAIReasoningEffortPolicyForMessages preserves ordinary bridge defaults,
 // but retains ceilings and none mappings for explicitly disabled thinking.
 func WithOpenAIReasoningEffortPolicyForMessages(ctx context.Context, body []byte, maxEffort string, mappings []ReasoningEffortMapping, overLimit string) context.Context {
+	accountMax := maxEffort
 	effort := gjson.GetBytes(body, "output_config.effort")
 	if effort.Type != gjson.String || strings.TrimSpace(effort.String()) == "" {
 		if gjson.GetBytes(body, "thinking.type").String() != "disabled" {
@@ -463,7 +469,7 @@ func WithOpenAIReasoningEffortPolicyForMessages(ctx context.Context, body []byte
 		}
 		mappings = noneMappings
 	}
-	return WithOpenAIReasoningEffortPolicy(ctx, maxEffort, mappings, overLimit)
+	return withOpenAIReasoningEffortPolicy(ctx, maxEffort, accountMax, mappings, overLimit)
 }
 
 // ApplyOpenAIReasoningEffortPolicyFromContext applies a policy previously bound
@@ -572,18 +578,23 @@ func ApplyReasoningEffortPolicy(body []byte, maxEffort string, mappings []Reason
 	return result, changed, nil
 }
 
-func applyOpenAIWSReasoningEffortPolicy(payload []byte, hooks *OpenAIWSIngressHooks) ([]byte, error) {
-	if hooks == nil || (hooks.MaxReasoningEffort == "" && len(hooks.ReasoningEffortMappings) == 0) {
-		return payload, nil
+func applyOpenAIWSReasoningEffortPolicy(payload []byte, hooks *OpenAIWSIngressHooks, account *Account) ([]byte, error) {
+	var maxEffort, overLimit string
+	if hooks != nil {
+		maxEffort, overLimit = hooks.MaxReasoningEffort, hooks.MaxReasoningEffortOverLimit
+		body, _, err := ApplyOpenAIReasoningEffortPolicy(payload, maxEffort, hooks.ReasoningEffortMappings, overLimit)
+		if err != nil {
+			return payload, err
+		}
+		payload = body
 	}
-	capped, changed, err := ApplyOpenAIReasoningEffortPolicy(payload, hooks.MaxReasoningEffort, hooks.ReasoningEffortMappings, hooks.MaxReasoningEffortOverLimit)
-	if err != nil {
-		return payload, err
+	effortPath := "reasoning.effort"
+	if account.defaultReasoningEffort() != "" {
+		if event := gjson.GetBytes(payload, "type").Str; event != "" && event != "response.create" {
+			effortPath = ""
+		}
 	}
-	if changed {
-		return capped, nil
-	}
-	return payload, nil
+	return mapAccountReasoningEffort(payload, account, maxEffort, overLimit, effortPath)
 }
 
 // ApplyOpenAIReasoningEffortPolicy is retained for OpenAI forwarding callers.

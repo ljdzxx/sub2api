@@ -27,38 +27,73 @@ import (
 func TestOpenAIResponsesUsageReportsConfigurationUpdateEffort(t *testing.T) {
 	const input = `[{"role":"user","content":"hello"},{"type":"configuration_update","reasoning":{"effort":"high"}}]`
 	const body = `{"model":"gpt-6.1-sol","input":` + input + `,"reasoning":{"effort":"medium"}}`
-	upstream := newAstraProCapturedUpstream(&http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"application/json"}},
-		Body:       io.NopCloser(strings.NewReader(`{"id":"resp_effort","model":"gpt-6.1-sol","status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":1}}`)),
-	})
-	account := service.Account{
-		ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
-		Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "test-key"},
-	}
-	usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 1)}
-	cfg := &config.Config{RunMode: config.RunModeSimple}
-	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
-	t.Cleanup(billing.Stop)
-	gateway := service.NewOpenAIGatewayService(
-		&openAIWSUsageHandlerAccountRepoStub{account: account}, usageRepo, nil, nil, nil, nil, nil, cfg,
-		nil, nil, service.NewBillingService(cfg, nil), nil, billing, upstream, &service.DeferredService{},
-		nil, nil, nil, nil, nil, nil, nil,
-	)
-	h := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billing,
-		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
-	c, rec := newAstraProFailoverContext(t, body)
-	h.Responses(c)
+	for _, tc := range []struct {
+		name                                 string
+		mapping                              map[string]any
+		body, wantTop, wantUpdate, requested string
+	}{
+		{"unmapped", nil, body, "medium", "high", "high"},
+		{"account mapping", map[string]any{"medium": "low", "high": "xhigh", "xhigh": "max"}, body, "low", "xhigh", "high"},
+		{"default omitted", map[string]any{"-": "medium"}, `{"model":"gpt-5.4","input":"hello"}`, "medium", "", ""},
+		{"default none", map[string]any{"-": "medium"}, `{"model":"gpt-5.4","input":"hello","reasoning":{"effort":"none"}}`, "medium", "", "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := newAstraProCapturedUpstream(&http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"id":"resp_effort","model":"gpt-6.1-sol","status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":1}}`)),
+			})
+			account := service.Account{
+				ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
+				Status: service.StatusActive, Schedulable: true, Credentials: map[string]any{"api_key": "test-key"},
+			}
+			if tc.mapping != nil {
+				account.Credentials["reasoning_effort_mapping"] = tc.mapping
+			}
+			usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 1)}
+			cfg := &config.Config{RunMode: config.RunModeSimple}
+			billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
+			t.Cleanup(billing.Stop)
+			gateway := service.NewOpenAIGatewayService(
+				&openAIWSUsageHandlerAccountRepoStub{account: account}, usageRepo, nil, nil, nil, nil, nil, cfg,
+				nil, nil, service.NewBillingService(cfg, nil), nil, billing, upstream, &service.DeferredService{},
+				nil, nil, nil, nil, nil, nil, nil,
+			)
+			h := NewOpenAIGatewayHandler(gateway, service.NewConcurrencyService(nil), billing,
+				service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)
+			c, rec := newAstraProFailoverContext(t, tc.body)
+			h.Responses(c)
 
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	_, _, bodies := upstream.snapshot()
-	require.Len(t, bodies, 1)
-	require.Equal(t, "medium", gjson.GetBytes(bodies[0], "reasoning.effort").String())
-	require.JSONEq(t, input, gjson.GetBytes(bodies[0], "input").Raw)
-	require.Len(t, usageRepo.created, 1)
-	log := dto.UsageLogFromService(<-usageRepo.created)
-	require.NotNil(t, log.ReasoningEffort)
-	require.Equal(t, "high", *log.ReasoningEffort)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			_, _, bodies := upstream.snapshot()
+			require.Len(t, bodies, 1)
+			require.Equal(t, tc.wantTop, gjson.GetBytes(bodies[0], "reasoning.effort").Str)
+			require.Equal(t, tc.wantUpdate, gjson.GetBytes(bodies[0], "input.1.reasoning.effort").Str)
+			if tc.mapping == nil {
+				require.JSONEq(t, input, gjson.GetBytes(bodies[0], "input").Raw)
+			}
+			require.Len(t, usageRepo.created, 1)
+			row := <-usageRepo.created
+			user := dto.UsageLogFromService(row)
+			if tc.requested == "" {
+				require.Nil(t, user.ReasoningEffort)
+			} else {
+				require.Equal(t, tc.requested, *user.ReasoningEffort)
+			}
+			userJSON, err := json.Marshal(user)
+			require.NoError(t, err)
+			require.NotContains(t, string(userJSON), "upstream_reasoning_effort")
+			if tc.mapping != nil {
+				admin := dto.UsageLogFromServiceAdmin(row)
+				require.Equal(t, user.ReasoningEffort, admin.ReasoningEffort)
+				want := tc.wantUpdate
+				if want == "" {
+					want = tc.wantTop
+				}
+				require.Equal(t, want, *admin.UpstreamReasoningEffort)
+			}
+		})
+	}
 }
 
 type compatEffortPolicyUpstream struct {

@@ -3824,6 +3824,10 @@
       </div>
 
       <GeminiUsagePolicyField v-if="form.platform === 'gemini' && accountCategory === 'apikey'" v-model="geminiPolicy" />
+      <OpenAIReasoningEffortMappingField
+        v-if="form.platform === 'openai' && accountCategory === 'apikey'"
+        v-model="reasoningEffortMapping"
+      />
       <OpenAIExperimentalUsagePolicyField
         v-if="form.platform === 'openai' && accountCategory === 'apikey'"
         v-model:enabled="openAIExperimentalFeaturesEnabled"
@@ -4354,6 +4358,7 @@ import FaultFallbackOnlyField from '@/components/account/FaultFallbackOnlyField.
 import { DEFAULT_FAULT_FALLBACK_STATUS_CODES, parseFaultFallbackStatusCodes, parseFaultFallbackKeywords, withAccountFaultFallback, type FaultFallbackMatchMode } from '@/utils/accountFaultFallback'
 import UpstreamGroupSyncButton from '@/components/account/UpstreamGroupSyncButton.vue'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField.vue'
+import OpenAIReasoningEffortMappingField from './OpenAIReasoningEffortMappingField.vue'
 import OpenAIExperimentalUsagePolicyField from '@/components/account/OpenAIExperimentalUsagePolicyField.vue'
 import GeminiUsagePolicyField from './GeminiUsagePolicyField.vue'
 import { geminiPolicyKey, geminiUsagePolicy, validGeminiUsagePolicy } from './geminiUsagePolicy'
@@ -4999,6 +5004,7 @@ const openAICompactMode = ref<OpenAICompactMode>('auto')
 const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
 // Images 非流式响应缺 b64_json 时由网关下载 url 回填（仅 OpenAI API Key）。
 const openAIImagesUrlToB64JsonEnabled = ref(false)
+const reasoningEffortMapping = ref<Record<string, string>>({})
 const openAIExperimentalFeaturesEnabled = ref(false)
 const geminiPolicy = ref(geminiUsagePolicy())
 const openAINormalInputCacheRules = ref<OpenAINormalInputCacheRule[]>([])
@@ -5974,6 +5980,7 @@ const resetForm = () => {
   headerOverrideEnabled.value = false
   headerOverrideRows.value = []
   openAIImagesUrlToB64JsonEnabled.value = false
+  reasoningEffortMapping.value = {}
   openAIExperimentalFeaturesEnabled.value = false
   geminiPolicy.value = geminiUsagePolicy()
   openAINormalInputCacheRules.value = []
@@ -6181,6 +6188,9 @@ const doCreateAccount = async (payload: CreateAccountRequest) => {
     payload = { ...payload, extra: { ...payload.extra, [geminiPolicyKey]: { ...geminiPolicy.value } } }
   }
   if (payload.platform === 'openai' && payload.type === 'apikey') {
+    if (Object.keys(reasoningEffortMapping.value).length) {
+      payload.credentials = { ...payload.credentials, reasoning_effort_mapping: { ...reasoningEffortMapping.value } }
+    }
     const policyError = validateOpenAIExperimentalUsagePolicy(
       openAIExperimentalFeaturesEnabled.value,
       openAINormalInputCacheRules.value

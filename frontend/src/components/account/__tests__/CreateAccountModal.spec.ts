@@ -225,6 +225,24 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it('creates account reasoning effort mappings only for OpenAI API keys', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    expect(wrapper.find('select[name="reasoning_effort_mapping[low]"]').exists()).toBe(false)
+    await selectButtonByText(wrapper, 'API Key')
+    const defaultRule = wrapper.get('select[name="reasoning_effort_mapping[-]"]')
+    expect(defaultRule.find('option[value="-"]').exists()).toBe(false)
+    await defaultRule.setValue('medium')
+    await wrapper.get('select[name="reasoning_effort_mapping[low]"]').setValue('medium')
+    await wrapper.get('select[name="reasoning_effort_mapping[high]"]').setValue('xhigh')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('mapped account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials?.reasoning_effort_mapping).toEqual({ '-': 'medium', low: 'medium', high: 'xhigh' })
+    wrapper.unmount()
+  })
+
   it.each(['allow', 'deny', 'only'])('creates an OpenAI API key with sync request mode %s', async (mode) => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

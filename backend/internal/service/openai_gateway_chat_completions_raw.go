@@ -73,6 +73,13 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
 
+	mappedBody, err := mapHTTPAccountReasoningEffort(c, account, body, "reasoning_effort", writeChatCompletionsError)
+	if err != nil {
+		return nil, err
+	}
+	mappedFields := changedEffortFields(body, mappedBody)
+	body = mappedBody
+
 	// 1. Parse minimal fields needed for routing/billing
 	originalModel := gjson.GetBytes(body, "model").String()
 	if originalModel == "" {
@@ -110,8 +117,10 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	if upstreamModel != originalModel {
 		upstreamBody = ReplaceModelInBody(body, upstreamModel)
 	}
-	if normalizedBody, normalized := NormalizeGLMOpenAIReasoningEffort(upstreamBody, upstreamModel); normalized {
-		upstreamBody = normalizedBody
+	if !mappedFields.flat && !mappedFields.nested {
+		if normalizedBody, normalized := NormalizeGLMOpenAIReasoningEffort(upstreamBody, upstreamModel); normalized {
+			upstreamBody = normalizedBody
+		}
 	}
 
 	// 4. Apply OpenAI fast policy on the CC body
@@ -211,7 +220,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	}
 	// Record the final provider-normalized effort, so usage and pricing match
 	// the outbound request (for example GLM xhigh is forwarded as max).
-	reasoningEffort := extractOpenAIReasoningEffortFromBody(upstreamBody, upstreamModel, billingModel, originalModel)
+	reasoningEffort := account.forwardedReasoningEffort(upstreamBody, extractOpenAIReasoningEffortFromBody(upstreamBody, upstreamModel, billingModel, originalModel))
 	reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, upstreamBody, upstreamModel)
 	resp, err := s.sendCCUpstreamRequest(ctx, c, account, targetURL, upstreamBody, clientStream, token, customUA, grokCacheIdentity)
 	if err != nil {

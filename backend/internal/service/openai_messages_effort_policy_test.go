@@ -23,17 +23,21 @@ func TestMessagesEffortPolicyHTTP(t *testing.T) {
 		for _, auth := range []string{AccountTypeAPIKey, AccountTypeOAuth} {
 			for _, stream := range []bool{false, true} {
 				for _, test := range []struct {
-					name       string
-					preference string
-					mappings   []ReasoningEffortMapping
-					ceiling    string
-					overLimit  string
-					model      string
-					terminal   bool
-					want       string
-					status     int
+					name           string
+					accountDefault string
+					preference     string
+					mappings       []ReasoningEffortMapping
+					ceiling        string
+					overLimit      string
+					model          string
+					terminal       bool
+					want           string
+					status         int
 				}{
 					{name: "omitted unchanged", want: "medium"},
+					{name: "account default replaces bridge default", accountDefault: "high", want: "high"},
+					{name: "account default for raw none", accountDefault: "medium", preference: `,"output_config":{"effort":"none"}`, want: "medium"},
+					{name: "account default obeys deny ceiling", accountDefault: "high", ceiling: "low", overLimit: "deny", status: 403},
 					{name: "omitted unrelated mapping unchanged", mappings: []ReasoningEffortMapping{{From: "medium", To: "low"}}, want: "medium"},
 					{name: "omitted ceiling unchanged", ceiling: "low", want: "medium"},
 					{name: "omitted deny ceiling unchanged", ceiling: "low", overLimit: ReasoningEffortOverLimitDeny, want: "medium"},
@@ -73,12 +77,18 @@ func TestMessagesEffortPolicyHTTP(t *testing.T) {
 					{name: "terminal override not mapped twice", terminal: true, preference: `,"thinking":{"type":"disabled"},"output_config":{"effort":"high"}`, mappings: []ReasoningEffortMapping{{From: "none", To: "low", Model: "gpt-6.1-sol", MatchType: "exact"}}, want: "low"},
 					{name: "terminal override raw rejected", terminal: true, preference: `,"thinking":{"type":"disabled"},"output_config":{"effort":"none"}`, mappings: noneToLow, status: 400},
 				} {
+					if test.accountDefault != "" && auth != AccountTypeAPIKey {
+						continue
+					}
 					t.Run(fmt.Sprintf("chat=%t/%s/stream=%t/%s", chat, auth, stream, test.name), func(t *testing.T) {
 						model := test.model
 						if model == "" {
 							model = "gpt-6.1-sol"
 						}
 						account := rawGPT56ResponsesAPIKeyAccount(model, "gpt-6.1-sol")
+						if test.accountDefault != "" {
+							account.Credentials[accountReasoningEffortMappingKey] = map[string]string{"-": test.accountDefault}
+						}
 						if auth == AccountTypeOAuth {
 							account = rawGPT56ResponsesOAuthAccount(model, "gpt-6.1-sol")
 						}

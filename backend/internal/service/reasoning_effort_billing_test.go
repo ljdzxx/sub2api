@@ -239,7 +239,7 @@ func TestReasoningEffortBillingPreservesForwardedNoneAndMinimal(t *testing.T) {
 
 	// A compatibility endpoint that strips none must not bill the removed request preference.
 	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://compat.example/v1"}}
-	filtered, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, []byte(`{"model":"custom-model","reasoning":{"effort":"none"}}`))
+	filtered, err := filterOpenAIResponsesNoneReasoningEffortForAccount(account, []byte(`{"model":"custom-model","reasoning":{"effort":"none"}}`), mappedEffortFields{})
 	require.NoError(t, err)
 	require.Nil(t, extractOpenAIReasoningEffortFromBody(filtered, "custom-model"))
 }

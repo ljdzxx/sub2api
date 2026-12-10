@@ -181,27 +181,27 @@ func TestFilterOpenAIResponsesNoneReasoningEffortForAccountFastPath(t *testing.T
 	}
 
 	unchanged := []byte(`{"model":"gpt-6.2-astra","reasoning":{"effort":"medium"},"input":[{"type":"message","role":"user","content":"hello"}]}`)
-	out, err := filterOpenAIResponsesNoneReasoningEffortForAccount(acct, unchanged)
+	out, err := filterOpenAIResponsesNoneReasoningEffortForAccount(acct, unchanged, mappedEffortFields{})
 	require.NoError(t, err)
 	require.Equal(t, string(unchanged), string(out))
 
 	noneNested := []byte(`{"model":"gpt-6.2-astra","reasoning":{"effort":"none"}}`)
-	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, noneNested)
+	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, noneNested, mappedEffortFields{})
 	require.NoError(t, err)
 	require.NotContains(t, string(out), "reasoning")
 
 	noneTop := []byte(`{"model":"gpt-6.2-astra","reasoning_effort":"NONE"}`)
-	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, noneTop)
+	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, noneTop, mappedEffortFields{})
 	require.NoError(t, err)
 	require.NotContains(t, string(out), "reasoning_effort")
 
 	escapedKey := []byte(`{"model":"gpt-6.2-astra","\u0072easoning":{"effort":"none"}}`)
-	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, escapedKey)
+	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, escapedKey, mappedEffortFields{})
 	require.NoError(t, err)
 	require.NotContains(t, string(out), "none")
 
 	dupParentEmpty := []byte(`{"model":"gpt-6.2-astra","reasoning":{},"reasoning":{"effort":"none"}}`)
-	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, dupParentEmpty)
+	out, err = filterOpenAIResponsesNoneReasoningEffortForAccount(acct, dupParentEmpty, mappedEffortFields{})
 	require.NoError(t, err)
 	require.Equal(t, `{"model":"gpt-6.2-astra","reasoning":{"effort":"none"}}`, string(out))
 }

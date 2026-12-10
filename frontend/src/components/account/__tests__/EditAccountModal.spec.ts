@@ -1024,6 +1024,22 @@ describe('EditAccountModal', () => {
     })
   })
 
+  it('loads and clears an account reasoning effort mapping', async () => {
+    const account = buildAccount()
+    account.credentials.reasoning_effort_mapping = { high: 'xhigh' }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    const high = wrapper.get<HTMLSelectElement>('select[name="reasoning_effort_mapping[high]"]')
+    expect(high.element.value).toBe('xhigh')
+    await high.setValue('')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0][1].credentials).not.toHaveProperty('reasoning_effort_mapping')
+    wrapper.unmount()
+  })
+
   it('submits OpenAI compact mode and compact-only model mapping', async () => {
     const account = buildAccount()
     account.extra = {
