@@ -142,8 +142,11 @@ var auditActionOverrides = map[string]string{
 	"POST /api/v1/admin/prompt-audit/endpoints/probe":         "admin.prompt_audit.endpoint.probe",
 	"DELETE /api/v1/admin/prompt-audit/events/:id":            "admin.prompt_audit.event.delete",
 	"POST /api/v1/admin/prompt-audit/events/batch-delete":     "admin.prompt_audit.events.batch_delete",
-	"POST /api/v1/admin/prompt-audit/events/delete-preview":   "admin.prompt_audit.events.delete_preview",
-	"POST /api/v1/admin/prompt-audit/events/delete-by-filter": "admin.prompt_audit.events.filter_delete",
+	"POST /api/v1/admin/prompt-audit/events/delete-preview":     "admin.prompt_audit.events.delete_preview",
+	"POST /api/v1/admin/prompt-audit/events/delete-by-filter":   "admin.prompt_audit.events.filter_delete",
+	"PUT /api/v1/admin/distillation-audit/config":               "admin.distillation_audit.config.update",
+	"POST /api/v1/admin/distillation-audit/scan":                "admin.distillation_audit.scan",
+	"POST /api/v1/admin/distillation-audit/users/:user_id/restore": "admin.distillation_audit.user.restore",
 }
 
 // auditBodyOmittedRoutes 请求体几乎整体由凭证构成的路由（如整块粘贴 auth JSON 的导入接口）。

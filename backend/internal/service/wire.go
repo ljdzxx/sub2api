@@ -985,6 +985,7 @@ var ProviderSet = wire.NewSet(
 	NewModelPricingResolver,
 	NewModelPlazaService,
 	NewContentModerationService,
+	ProvideDistillationAuditService,
 	NewAffiliateService,
 	ProvidePaymentConfigService,
 	ProvidePaymentService,
@@ -1036,6 +1037,24 @@ func ProvidePaymentService(entClient *dbent.Client, registry *payment.Registry, 
 // ProvidePaymentOrderExpiryService creates and starts PaymentOrderExpiryService.
 func ProvidePaymentOrderExpiryService(paymentSvc *PaymentService, lockCache LeaderLockCache, db *sql.DB) *PaymentOrderExpiryService {
 	svc := NewPaymentOrderExpiryService(paymentSvc, 60*time.Second)
+	svc.SetLeaderLock(lockCache, db)
+	svc.Start()
+	return svc
+}
+
+// ProvideDistillationAuditService creates and starts DistillationAuditService.
+func ProvideDistillationAuditService(
+	settingRepo SettingRepository,
+	repo DistillationAuditRepository,
+	groupRepo GroupRepository,
+	userRepo UserRepository,
+	apiKeyRepo APIKeyRepository,
+	authCacheInvalidator APIKeyAuthCacheInvalidator,
+	emailService *EmailService,
+	lockCache LeaderLockCache,
+	db *sql.DB,
+) *DistillationAuditService {
+	svc := NewDistillationAuditService(settingRepo, repo, groupRepo, userRepo, apiKeyRepo, authCacheInvalidator, emailService)
 	svc.SetLeaderLock(lockCache, db)
 	svc.Start()
 	return svc

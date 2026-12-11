@@ -133,6 +133,7 @@ func provideCleanup(
 	auditLog *service.AuditLogService,
 	openAIAutoReset *service.OpenAIQuotaAutoResetService,
 	promptAudit *securityaudit.PromptService,
+	distillationAudit *service.DistillationAuditService,
 	pluginManager *service.PluginManager,
 ) func() {
 	return func() {
@@ -197,6 +198,12 @@ func provideCleanup(
 			{"PromptAuditService", func() error {
 				if promptAudit != nil {
 					return promptAudit.Shutdown(ctx)
+				}
+				return nil
+			}},
+			{"DistillationAuditService", func() error {
+				if distillationAudit != nil {
+					distillationAudit.Stop()
 				}
 				return nil
 			}},

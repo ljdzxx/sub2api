@@ -127,6 +127,9 @@ func RegisterAdminRoutes(
 		// 独立提示词输入审计
 		registerPromptAuditRoutes(admin, h)
 
+		// 自动反蒸馏风控审计
+		registerDistillationAuditRoutes(admin, h)
+
 		// 邀请返利（专属用户管理）
 		registerAffiliateRoutes(admin, h)
 
@@ -181,6 +184,19 @@ func registerContentModerationRoutes(admin *gin.RouterGroup, h *handler.Handlers
 		risk.POST("/users/:user_id/unban", h.Admin.ContentModeration.UnbanUser)
 		risk.DELETE("/hashes", h.Admin.ContentModeration.DeleteFlaggedHash)
 		risk.DELETE("/hashes/all", h.Admin.ContentModeration.ClearFlaggedHashes)
+	}
+}
+
+func registerDistillationAuditRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	distillation := admin.Group("/distillation-audit")
+	{
+		distillation.GET("/config", h.Admin.DistillationAudit.GetConfig)
+		distillation.PUT("/config", h.Admin.DistillationAudit.UpdateConfig)
+		distillation.GET("/accounts/search", h.Admin.DistillationAudit.SearchAccounts)
+		distillation.GET("/status", h.Admin.DistillationAudit.GetStatus)
+		distillation.GET("/logs", h.Admin.DistillationAudit.ListLogs)
+		distillation.POST("/scan", h.Admin.DistillationAudit.RunScan)
+		distillation.POST("/users/:user_id/restore", h.Admin.DistillationAudit.RestoreUser)
 	}
 }
 

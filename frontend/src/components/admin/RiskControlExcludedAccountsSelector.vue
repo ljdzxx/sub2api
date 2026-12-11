@@ -165,7 +165,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import type { ContentModerationExcludedAccount } from '@/api/admin/riskControl'
+import type {
+  ContentModerationExcludedAccount,
+  SearchContentModerationAccountsParams,
+} from '@/api/admin/riskControl'
 import Icon from '@/components/icons/Icon.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -174,6 +177,7 @@ const props = defineProps<{
   modelValue: ContentModerationExcludedAccount[]
   allGroups: boolean
   groupIds: number[]
+  searchFn?: (params: SearchContentModerationAccountsParams) => Promise<ContentModerationExcludedAccount[]>
 }>()
 
 const emit = defineEmits<{
@@ -281,7 +285,8 @@ async function runSearch() {
   const requestId = ++searchRequestId
   searching.value = true
   try {
-    const items = await adminAPI.riskControl.searchAccounts({
+    const searcher = props.searchFn ?? adminAPI.riskControl.searchAccounts
+    const items = await searcher({
       search: searchQuery.value.trim() || undefined,
       all_groups: props.allGroups,
       group_ids: props.allGroups ? undefined : props.groupIds,
