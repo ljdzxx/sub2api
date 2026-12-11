@@ -579,8 +579,8 @@ func structuredInputRetryTestAccount() *Account {
 func TestForwardAsChatCompletions_ForceMatchUsesPreChannelMappingModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, stream := range []bool{false, true} {
-		for _, masterEnabled := range []bool{false, true} {
-			name := fmt.Sprintf("stream=%v/master=%v", stream, masterEnabled)
+		for _, globalEnabled := range []bool{false, true} {
+			name := fmt.Sprintf("stream=%v/global=%v", stream, globalEnabled)
 			t.Run(name, func(t *testing.T) {
 				const requestedModel = "gpt-public"
 				const channelMappedModel = "gpt-6-luna"
@@ -591,11 +591,16 @@ func TestForwardAsChatCompletions_ForceMatchUsesPreChannelMappingModel(t *testin
 					Header:     http.Header{"Content-Type": {"text/event-stream"}},
 					Body:       io.NopCloser(strings.NewReader(upstreamBody)),
 				}}
-				svc := &OpenAIGatewayService{cfg: structuredInputRetryTestConfig(), httpUpstream: upstream}
+				svc := newOpenAIGatewayServiceWithExperimentalSettings(t, nil, &OpenAIExperimentalPolicySettings{
+					APIKeyFastIgnoreUpstreamTier: true,
+					ForceResponseModelMatch:      globalEnabled,
+				})
+				svc.cfg = structuredInputRetryTestConfig()
+				svc.httpUpstream = upstream
 				rec := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(rec)
 				req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
-				group := &Group{Platform: PlatformOpenAI, OpenAIExperimentalFeaturesEnabled: masterEnabled, ForceResponseModelMatch: true}
+				group := &Group{Platform: PlatformOpenAI}
 				requestContext := context.WithValue(req.Context(), ctxkey.Group, group)
 				requestContext = context.WithValue(requestContext, ctxkey.Model, requestedModel)
 				c.Request = req.WithContext(requestContext)
@@ -606,7 +611,7 @@ func TestForwardAsChatCompletions_ForceMatchUsesPreChannelMappingModel(t *testin
 				require.NotNil(t, result)
 				require.Equal(t, channelMappedModel, gjson.GetBytes(upstream.lastBody, "model").String())
 				expectedModel := channelMappedModel
-				if masterEnabled {
+				if globalEnabled {
 					expectedModel = requestedModel
 				}
 				require.Contains(t, rec.Body.String(), `"model":"`+expectedModel+`"`)

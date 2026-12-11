@@ -649,7 +649,6 @@ export interface AdminGroup extends Group {
   free_openai_fast: boolean
   openai_free_tier_override?: OpenAIFreeTierOverride
   openai_experimental_features_enabled: boolean
-  force_response_model_match: boolean
   cache_read_deduction_percent: number
   cache_read_amplification_percent: number
   cache_read_amplification_min_input_tokens: number
@@ -835,7 +834,6 @@ export interface CreateGroupRequest {
   free_openai_fast?: boolean
   openai_free_tier_override?: OpenAIFreeTierOverride
   openai_experimental_features_enabled?: boolean
-  force_response_model_match?: boolean
   cache_read_deduction_percent?: number
   cache_read_amplification_percent?: number
   cache_read_amplification_min_input_tokens?: number
@@ -911,7 +909,6 @@ export interface UpdateGroupRequest {
   free_openai_fast?: boolean
   openai_free_tier_override?: OpenAIFreeTierOverride
   openai_experimental_features_enabled?: boolean
-  force_response_model_match?: boolean
   cache_read_deduction_percent?: number
   cache_read_amplification_percent?: number
   cache_read_amplification_min_input_tokens?: number

@@ -629,6 +629,10 @@ const (
 	// anthropic-beta header.
 	SettingKeyOpenAIFastPolicySettings = "openai_fast_policy_settings"
 
+	// SettingKeyOpenAIExperimentalPolicySettings stores JSON config for global
+	// OpenAI experimental feature policy switches.
+	SettingKeyOpenAIExperimentalPolicySettings = "openai_experimental_policy_settings"
+
 	// =========================
 	// Claude Code Version Check
 	// =========================

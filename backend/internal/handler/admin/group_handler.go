@@ -243,7 +243,6 @@ type CreateGroupRequest struct {
 	FreeOpenAIFast                       bool                                      `json:"free_openai_fast"`
 	OpenAIFreeTierOverride               string                                    `json:"openai_free_tier_override"`
 	OpenAIExperimentalFeaturesEnabled    bool                                      `json:"openai_experimental_features_enabled"`
-	ForceResponseModelMatch              bool                                      `json:"force_response_model_match"`
 	CacheReadDeductionPercent            float64                                   `json:"cache_read_deduction_percent"`
 	CacheReadAmplificationPercent        float64                                   `json:"cache_read_amplification_percent"`
 	CacheReadAmplificationMinInputTokens int64                                     `json:"cache_read_amplification_min_input_tokens"`
@@ -328,7 +327,6 @@ type UpdateGroupRequest struct {
 	FreeOpenAIFast                       *bool                                      `json:"free_openai_fast"`
 	OpenAIFreeTierOverride               *string                                    `json:"openai_free_tier_override"`
 	OpenAIExperimentalFeaturesEnabled    *bool                                      `json:"openai_experimental_features_enabled"`
-	ForceResponseModelMatch              *bool                                      `json:"force_response_model_match"`
 	CacheReadDeductionPercent            *float64                                   `json:"cache_read_deduction_percent"`
 	CacheReadAmplificationPercent        *float64                                   `json:"cache_read_amplification_percent"`
 	CacheReadAmplificationMinInputTokens *int64                                     `json:"cache_read_amplification_min_input_tokens"`
@@ -739,7 +737,6 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		FreeOpenAIFast:                       req.FreeOpenAIFast,
 		OpenAIFreeTierOverride:               req.OpenAIFreeTierOverride,
 		OpenAIExperimentalFeaturesEnabled:    req.OpenAIExperimentalFeaturesEnabled,
-		ForceResponseModelMatch:              req.ForceResponseModelMatch,
 		CacheReadDeductionPercent:            req.CacheReadDeductionPercent,
 		CacheReadAmplificationPercent:        req.CacheReadAmplificationPercent,
 		CacheReadAmplificationMinInputTokens: req.CacheReadAmplificationMinInputTokens,
@@ -895,7 +892,6 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		FreeOpenAIFast:                       req.FreeOpenAIFast,
 		OpenAIFreeTierOverride:               req.OpenAIFreeTierOverride,
 		OpenAIExperimentalFeaturesEnabled:    req.OpenAIExperimentalFeaturesEnabled,
-		ForceResponseModelMatch:              req.ForceResponseModelMatch,
 		CacheReadDeductionPercent:            req.CacheReadDeductionPercent,
 		CacheReadAmplificationPercent:        req.CacheReadAmplificationPercent,
 		CacheReadAmplificationMinInputTokens: req.CacheReadAmplificationMinInputTokens,

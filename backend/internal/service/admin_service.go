@@ -299,7 +299,6 @@ type CreateGroupInput struct {
 	FreeOpenAIFast                       bool
 	OpenAIFreeTierOverride               string
 	OpenAIExperimentalFeaturesEnabled    bool
-	ForceResponseModelMatch              bool
 	CacheReadDeductionPercent            float64
 	CacheReadAmplificationPercent        float64
 	CacheReadAmplificationMinInputTokens int64
@@ -390,7 +389,6 @@ type UpdateGroupInput struct {
 	FreeOpenAIFast                       *bool
 	OpenAIFreeTierOverride               *string
 	OpenAIExperimentalFeaturesEnabled    *bool
-	ForceResponseModelMatch              *bool
 	CacheReadDeductionPercent            *float64
 	CacheReadAmplificationPercent        *float64
 	CacheReadAmplificationMinInputTokens *int64

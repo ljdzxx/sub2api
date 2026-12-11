@@ -960,8 +960,11 @@ func TestAPIContracts(t *testing.T) {
 					"claude_code_client_version_synced": "",
 					"claude_code_version_auto_sync_enabled": true,
 					"openai_fast_policy_settings": {
-						"apikey_fast_ignore_upstream_tier": false,
 						"rules": []
+					},
+					"openai_experimental_policy_settings": {
+						"apikey_fast_ignore_upstream_tier": true,
+						"force_response_model_match": true
 					},
 					"custom_menu_items": [],
 					"custom_endpoints": [],
@@ -1285,8 +1288,11 @@ func TestAPIContracts(t *testing.T) {
 					"claude_code_client_version_synced": "",
 					"claude_code_version_auto_sync_enabled": true,
 					"openai_fast_policy_settings": {
-						"apikey_fast_ignore_upstream_tier": false,
 						"rules": []
+					},
+					"openai_experimental_policy_settings": {
+						"apikey_fast_ignore_upstream_tier": true,
+						"force_response_model_match": true
 					},
 					"payment_enabled": false,
 					"payment_min_amount": 0,

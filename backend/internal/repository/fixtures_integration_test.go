@@ -94,7 +94,6 @@ func mustCreateGroup(t *testing.T, client *dbent.Client, g *service.Group) *serv
 		SetForceOpenaiUltrafast(g.ForceOpenAIUltrafast).
 		SetFreeOpenaiFast(g.FreeOpenAIFast).
 		SetOpenaiExperimentalFeaturesEnabled(g.OpenAIExperimentalFeaturesEnabled).
-		SetForceResponseModelMatch(g.ForceResponseModelMatch).
 		SetCacheReadDeductionPercent(g.CacheReadDeductionPercent).
 		SetCacheReadAmplificationPercent(g.CacheReadAmplificationPercent).
 		SetCacheReadAmplificationMinInputTokens(g.CacheReadAmplificationMinInputTokens).

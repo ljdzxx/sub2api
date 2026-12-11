@@ -11,6 +11,36 @@ import (
 )
 
 type openAIFastOverrideEligibleKey struct{}
+type openAIExperimentalPolicyCtxKey struct{}
+
+func withOpenAIExperimentalPolicyContext(ctx context.Context, settings *OpenAIExperimentalPolicySettings) context.Context {
+	if ctx == nil || settings == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, openAIExperimentalPolicyCtxKey{}, settings)
+}
+
+func openAIExperimentalPolicySettingsFromContext(ctx context.Context) *OpenAIExperimentalPolicySettings {
+	if ctx == nil {
+		return nil
+	}
+	if v, ok := ctx.Value(openAIExperimentalPolicyCtxKey{}).(*OpenAIExperimentalPolicySettings); ok {
+		return v
+	}
+	return nil
+}
+
+func (s *OpenAIGatewayService) resolveOpenAIExperimentalPolicySettings(ctx context.Context) *OpenAIExperimentalPolicySettings {
+	if settings := openAIExperimentalPolicySettingsFromContext(ctx); settings != nil {
+		return settings
+	}
+	if s != nil && s.settingService != nil {
+		if settings, err := s.settingService.GetOpenAIExperimentalPolicySettings(ctx); err == nil && settings != nil {
+			return settings
+		}
+	}
+	return DefaultOpenAIExperimentalPolicySettings()
+}
 
 func isOpenAIFastTier(tier string) bool {
 	switch normalizeBillingServiceTier(tier) {
@@ -32,8 +62,11 @@ func openAIGroupForcesFast(ctx context.Context, account *Account) bool {
 }
 
 func openAIFastOverrideEligible(ctx context.Context, account *Account, body []byte) bool {
-	settings := openAIFastPolicySettingsFromContext(ctx)
-	return settings != nil && settings.APIKeyFastIgnoreUpstreamTier &&
+	settings := openAIExperimentalPolicySettingsFromContext(ctx)
+	if settings == nil {
+		settings = DefaultOpenAIExperimentalPolicySettings()
+	}
+	return settings.APIKeyFastIgnoreUpstreamTier &&
 		account != nil && account.IsOpenAIApiKey() && !account.IsShadow() &&
 		(isOpenAIFastTier(gjson.GetBytes(body, "service_tier").String()) || openAIGroupForcesFast(ctx, account))
 }
@@ -43,6 +76,9 @@ func (s *OpenAIGatewayService) prepareOpenAIFastOverride(ctx context.Context, c 
 	execution := EnsureOpenAIUsagePolicyExecution(c, nil)
 	execution.setKeepFast(false)
 	ctx = context.WithValue(ctx, openAIUsagePolicyExecutionContextKey{}, execution)
+	if openAIExperimentalPolicySettingsFromContext(ctx) == nil {
+		ctx = withOpenAIExperimentalPolicyContext(ctx, s.resolveOpenAIExperimentalPolicySettings(ctx))
+	}
 	if account != nil && account.IsOpenAIApiKey() && !account.IsShadow() && openAIFastPolicySettingsFromContext(ctx) == nil && s != nil && s.settingService != nil {
 		if settings, err := s.settingService.GetOpenAIFastPolicySettings(ctx); err == nil {
 			ctx = withOpenAIFastPolicyContext(ctx, settings)

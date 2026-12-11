@@ -1157,13 +1157,16 @@ func (s *OpenAIGatewayService) setModelInResponseBody(body []byte, model string)
 	return body
 }
 
-func forceResponseModelMatchEnabled(c *gin.Context) bool {
+func (s *OpenAIGatewayService) forceResponseModelMatchEnabled(c *gin.Context) bool {
 	if c == nil || c.Request == nil {
 		return false
 	}
-	group, ok := c.Request.Context().Value(ctxkey.Group).(*Group)
-	return ok && group != nil && group.Platform == PlatformOpenAI &&
-		group.OpenAIExperimentalFeaturesEnabled && group.ForceResponseModelMatch
+	reqCtx := c.Request.Context()
+	group, ok := reqCtx.Value(ctxkey.Group).(*Group)
+	if !ok || group == nil || group.Platform != PlatformOpenAI {
+		return false
+	}
+	return s.resolveOpenAIExperimentalPolicySettings(reqCtx).ForceResponseModelMatch
 }
 
 // openAIResponseModelRewriteTarget keeps the model used for upstream routing
@@ -1171,8 +1174,8 @@ func forceResponseModelMatchEnabled(c *gin.Context) bool {
 // apply channel mapping to the body before it reaches the forwarding layer, so
 // originalModel can already be the channel target at this point. The request
 // context is populated from the untouched client body before that mapping.
-func openAIResponseModelRewriteTarget(c *gin.Context, originalModel, mappedModel string) (string, bool) {
-	forceMatch := forceResponseModelMatchEnabled(c)
+func (s *OpenAIGatewayService) openAIResponseModelRewriteTarget(c *gin.Context, originalModel, mappedModel string) (string, bool) {
+	forceMatch := s.forceResponseModelMatchEnabled(c)
 	targetModel := originalModel
 	if forceMatch && c != nil && c.Request != nil {
 		if requestedModel, ok := c.Request.Context().Value(ctxkey.Model).(string); ok {
@@ -1188,13 +1191,13 @@ func openAIResponseModelRewriteTarget(c *gin.Context, originalModel, mappedModel
 	return targetModel, shouldRewrite
 }
 
-func shouldRewriteOpenAIResponseModel(c *gin.Context, originalModel, mappedModel string) bool {
-	_, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
+func (s *OpenAIGatewayService) shouldRewriteOpenAIResponseModel(c *gin.Context, originalModel, mappedModel string) bool {
+	_, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
 	return shouldRewrite
 }
 
 func (s *OpenAIGatewayService) rewriteOpenAIResponseModel(body []byte, c *gin.Context, originalModel, mappedModel string) []byte {
-	targetModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
+	targetModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
 	if !shouldRewrite {
 		return body
 	}

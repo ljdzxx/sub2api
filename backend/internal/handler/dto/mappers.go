@@ -154,7 +154,6 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 		FreeOpenAIFast:                       g.FreeOpenAIFast,
 		OpenAIFreeTierOverride:               g.OpenAIFreeTierOverride,
 		OpenAIExperimentalFeaturesEnabled:    g.OpenAIExperimentalFeaturesEnabled,
-		ForceResponseModelMatch:              g.ForceResponseModelMatch,
 		CacheReadDeductionPercent:            g.CacheReadDeductionPercent,
 		CacheReadAmplificationPercent:        g.CacheReadAmplificationPercent,
 		CacheReadAmplificationMinInputTokens: g.CacheReadAmplificationMinInputTokens,

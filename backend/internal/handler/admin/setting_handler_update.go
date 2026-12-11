@@ -375,6 +375,9 @@ type UpdateSettingsRequest struct {
 	// OpenAI fast/flex policy (optional, only updated when provided)
 	OpenAIFastPolicySettings *dto.OpenAIFastPolicySettings `json:"openai_fast_policy_settings,omitempty"`
 
+	// OpenAI experimental feature policy (optional, only updated when provided)
+	OpenAIExperimentalPolicySettings *dto.OpenAIExperimentalPolicySettingsUpdate `json:"openai_experimental_policy_settings,omitempty"`
+
 	// 系统全局 platform quota 默认值（整体替换语义：nil = 不修改，non-nil = 整体覆盖）。
 	DefaultPlatformQuotas map[string]*service.DefaultPlatformQuotaSetting `json:"default_platform_quotas"`
 
@@ -2117,6 +2120,19 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		}
 	}
 
+	// Update OpenAI experimental feature policy (stored under dedicated key, only when provided).
+	if req.OpenAIExperimentalPolicySettings != nil {
+		currentExpPolicy, err := h.settingService.GetOpenAIExperimentalPolicySettings(c.Request.Context())
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		if err := h.settingService.SetOpenAIExperimentalPolicySettings(c.Request.Context(), openaiExperimentalPolicySettingsFromUpdateDTO(req.OpenAIExperimentalPolicySettings, currentExpPolicy)); err != nil {
+			response.BadRequest(c, err.Error())
+			return
+		}
+	}
+
 	// Update payment configuration (integrated into system settings).
 	// Skip if no payment fields were provided (prevents accidental wipe).
 	if h.paymentConfigService != nil && hasPaymentFields(req) {
@@ -2462,6 +2478,11 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		slog.Error("openai_fast_policy_settings_get_failed", "error", err)
 	} else if fastPolicy != nil {
 		payload.OpenAIFastPolicySettings = openaiFastPolicySettingsToDTO(fastPolicy)
+	}
+	if expPolicy, err := h.settingService.GetOpenAIExperimentalPolicySettings(c.Request.Context()); err != nil {
+		slog.Error("openai_experimental_policy_settings_get_failed", "error", err)
+	} else if expPolicy != nil {
+		payload.OpenAIExperimentalPolicySettings = openaiExperimentalPolicySettingsToDTO(expPolicy)
 	}
 
 	// Default platform quotas（JSON map）—— 与 GetSettings 一致，避免保存后响应缺失该字段

@@ -107,7 +107,6 @@ type Group struct {
 	FreeOpenAIFast                       bool // OpenAI Fast 请求按 Standard 价格向用户计费
 	OpenAIFreeTierOverride               string
 	OpenAIExperimentalFeaturesEnabled    bool // 是否启用 OpenAI 实验性功能策略
-	ForceResponseModelMatch              bool // 强制响应 model 与客户端请求模型一致
 	CacheReadDeductionPercent            float64
 	CacheReadAmplificationPercent        float64
 	CacheReadAmplificationMinInputTokens int64

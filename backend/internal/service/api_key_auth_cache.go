@@ -112,7 +112,6 @@ type APIKeyAuthGroupSnapshot struct {
 	FreeOpenAIFast                       bool                              `json:"free_openai_fast"`
 	OpenAIFreeTierOverride               string                            `json:"openai_free_tier_override"`
 	OpenAIExperimentalFeaturesEnabled    bool                              `json:"openai_experimental_features_enabled"`
-	ForceResponseModelMatch              bool                              `json:"force_response_model_match"`
 	CacheReadDeductionPercent            float64                           `json:"cache_read_deduction_percent"`
 	CacheReadAmplificationPercent        float64                           `json:"cache_read_amplification_percent"`
 	CacheReadAmplificationMinInputTokens int64                             `json:"cache_read_amplification_min_input_tokens"`

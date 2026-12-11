@@ -239,6 +239,12 @@ vi.mock("vue-i18n", async () => {
     "admin.settings.openaiFastPolicy.summaryOtherModels": "其他模型",
     "admin.settings.openaiFastPolicy.summaryAction.filter": "过滤",
     "admin.settings.openaiFastPolicy.summaryAction.pass": "透传",
+    "admin.settings.openaiExperimentalPolicy.title": "OpenAI 实验性功能策略",
+    "admin.settings.openaiExperimentalPolicy.description": "OpenAI 网关全局实验性功能策略配置，保存时随系统设置一起提交（点击页面底部「保存」按钮）。",
+    "admin.settings.openaiExperimentalPolicy.ignoreUpstreamTier": "API Key Fast请求忽略上游返回",
+    "admin.settings.openaiExperimentalPolicy.ignoreUpstreamTierHint": "仅对 OpenAI API Key 渠道生效：默认开启。",
+    "admin.settings.openaiExperimentalPolicy.forceResponseModelMatch": "强制响应模型与请求模型一致",
+    "admin.settings.openaiExperimentalPolicy.forceResponseModelMatchHint": "开启后，对所有 OpenAI 类型分组生效。默认开启。",
     "admin.settings.security.passkeyDeploymentHint":
       "请由服务器运维在部署配置中将 webauthn.enabled 设为 true，填写 webauthn.rp_id（仅域名）与 webauthn.rp_origins（完整 HTTPS 来源），然后重启服务。",
     "admin.settings.site.uploadImage": "上传图片",
@@ -1367,33 +1373,47 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(wrapper.text()).not.toContain("OpenAI 高级调度器");
   });
 
-  it("loads and saves the API Key Fast upstream tier override", async () => {
+  it("loads and saves global OpenAI experimental feature policy switches", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
-      openai_fast_policy_settings: { rules: [], apikey_fast_ignore_upstream_tier: true },
+      openai_fast_policy_settings: { rules: [] },
+      openai_experimental_policy_settings: {
+        apikey_fast_ignore_upstream_tier: true,
+        force_response_model_match: true,
+      },
     });
     const wrapper = mountView();
     await flushPromises();
     await openGatewayTab(wrapper);
-    const toggle = wrapper.get('[data-testid="apikey-fast-ignore-upstream-tier"]');
-    expect((toggle.element as HTMLInputElement).checked).toBe(true);
-    await toggle.setValue(false);
+    expect(wrapper.text()).toContain("OpenAI 实验性功能策略");
+    const ignoreToggle = wrapper.get('[data-testid="apikey-fast-ignore-upstream-tier"]');
+    const forceModelToggle = wrapper.get('[data-testid="openai-force-response-model-match"]');
+    expect((ignoreToggle.element as HTMLInputElement).checked).toBe(true);
+    expect((forceModelToggle.element as HTMLInputElement).checked).toBe(true);
+    await ignoreToggle.setValue(false);
+    await forceModelToggle.setValue(false);
     await wrapper.find("form").trigger("submit.prevent");
     await flushPromises();
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      openai_fast_policy_settings: { rules: [], apikey_fast_ignore_upstream_tier: false },
+      openai_fast_policy_settings: { rules: [] },
+      openai_experimental_policy_settings: {
+        apikey_fast_ignore_upstream_tier: false,
+        force_response_model_match: false,
+      },
     }));
     wrapper.unmount();
   });
 
-  it("defaults the API Key Fast upstream tier override to off", async () => {
+  it("defaults global OpenAI experimental feature policy switches to on", async () => {
     getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse, openai_fast_policy_settings: { rules: [] },
+      ...baseSettingsResponse,
+      openai_fast_policy_settings: { rules: [] },
     });
     const wrapper = mountView();
     await flushPromises();
     await openGatewayTab(wrapper);
-    expect((wrapper.get('[data-testid="apikey-fast-ignore-upstream-tier"]').element as HTMLInputElement).checked).toBe(false);
+    expect((wrapper.get('[data-testid="apikey-fast-ignore-upstream-tier"]').element as HTMLInputElement).checked).toBe(true);
+    expect((wrapper.get('[data-testid="openai-force-response-model-match"]').element as HTMLInputElement).checked).toBe(true);
     wrapper.unmount();
   });
 

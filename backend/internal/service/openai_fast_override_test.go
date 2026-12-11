@@ -55,7 +55,10 @@ func TestAPIKeyFastOverrideEligibility(t *testing.T) {
 			}
 			ctx := context.WithValue(context.Background(), ctxkey.Group, &Group{ID: 1, Platform: PlatformOpenAI, Status: StatusActive, Hydrated: true, ForceOpenAIFast: tc.group, ForceOpenAIUltrafast: tc.ultrafast})
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			svc := newOpenAIGatewayServiceWithSettings(t, &OpenAIFastPolicySettings{APIKeyFastIgnoreUpstreamTier: tc.enabled})
+			svc := newOpenAIGatewayServiceWithExperimentalSettings(t, nil, &OpenAIExperimentalPolicySettings{
+				APIKeyFastIgnoreUpstreamTier: tc.enabled,
+				ForceResponseModelMatch:      true,
+			})
 			body := []byte(fmt.Sprintf(`{"service_tier":%q}`, tc.tier))
 			ctx = svc.prepareOpenAIFastOverride(ctx, c, account, body)
 			updateOpenAIFastOverrideOutbound(ctx, []byte(fmt.Sprintf(`{"service_tier":%q}`, tc.outbound)))
@@ -84,7 +87,7 @@ func TestAPIKeyFastOverrideResponseAndBilling(t *testing.T) {
 			for _, stream := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/stream=%v", tc.name, route, stream), func(t *testing.T) {
 					gin.SetMode(gin.TestMode)
-					settings := &OpenAIFastPolicySettings{APIKeyFastIgnoreUpstreamTier: tc.enabled}
+					settings := &OpenAIFastPolicySettings{}
 					if tc.action != "" {
 						tier := OpenAIFastTierAny
 						if tc.tier == "" {
@@ -92,7 +95,10 @@ func TestAPIKeyFastOverrideResponseAndBilling(t *testing.T) {
 						}
 						settings.Rules = []OpenAIFastPolicyRule{{ServiceTier: tier, Action: tc.action, Scope: "all"}}
 					}
-					svc := newOpenAIGatewayServiceWithSettings(t, settings)
+					svc := newOpenAIGatewayServiceWithExperimentalSettings(t, settings, &OpenAIExperimentalPolicySettings{
+						APIKeyFastIgnoreUpstreamTier: tc.enabled,
+						ForceResponseModelMatch:      true,
+					})
 					svc.cfg = &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}}
 					account := &Account{ID: 7, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "sk-test"}, Extra: map[string]any{"openai_responses_supported": true}}
 					if route == "chat" || route == "responses_chat" {
@@ -200,23 +206,30 @@ func TestAPIKeyFastOverrideWirePreservesOtherFields(t *testing.T) {
 
 func TestAPIKeyFastOverrideSettingsPersistence(t *testing.T) {
 	svc := newOpenAIGatewayServiceWithSettings(t, nil).settingService
-	settings, err := svc.GetOpenAIFastPolicySettings(context.Background())
+	settings, err := svc.GetOpenAIExperimentalPolicySettings(context.Background())
 	require.NoError(t, err)
-	require.False(t, settings.APIKeyFastIgnoreUpstreamTier)
-	settings.APIKeyFastIgnoreUpstreamTier = true
-	require.NoError(t, svc.SetOpenAIFastPolicySettings(context.Background(), settings))
-	loaded, err := svc.GetOpenAIFastPolicySettings(context.Background())
-	require.NoError(t, err)
-	require.True(t, loaded.APIKeyFastIgnoreUpstreamTier)
-	loaded.APIKeyFastIgnoreUpstreamTier = false
-	require.NoError(t, svc.SetOpenAIFastPolicySettings(context.Background(), loaded))
-	loaded, err = svc.GetOpenAIFastPolicySettings(context.Background())
+	require.True(t, settings.APIKeyFastIgnoreUpstreamTier)
+	require.True(t, settings.ForceResponseModelMatch)
+
+	settings.APIKeyFastIgnoreUpstreamTier = false
+	settings.ForceResponseModelMatch = false
+	require.NoError(t, svc.SetOpenAIExperimentalPolicySettings(context.Background(), settings))
+	loaded, err := svc.GetOpenAIExperimentalPolicySettings(context.Background())
 	require.NoError(t, err)
 	require.False(t, loaded.APIKeyFastIgnoreUpstreamTier)
+	require.False(t, loaded.ForceResponseModelMatch)
+
+	loaded.APIKeyFastIgnoreUpstreamTier = true
+	loaded.ForceResponseModelMatch = true
+	require.NoError(t, svc.SetOpenAIExperimentalPolicySettings(context.Background(), loaded))
+	loaded, err = svc.GetOpenAIExperimentalPolicySettings(context.Background())
+	require.NoError(t, err)
+	require.True(t, loaded.APIKeyFastIgnoreUpstreamTier)
+	require.True(t, loaded.ForceResponseModelMatch)
 }
 
 func TestAPIKeyFastOverrideAccountFailover(t *testing.T) {
-	svc := newOpenAIGatewayServiceWithSettings(t, &OpenAIFastPolicySettings{APIKeyFastIgnoreUpstreamTier: true})
+	svc := newOpenAIGatewayServiceWithSettings(t, nil)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	body := []byte(`{"service_tier":"priority"}`)
 	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}

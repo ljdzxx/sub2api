@@ -1077,6 +1077,67 @@ func (s *SettingService) SetOpenAIFastPolicySettings(ctx context.Context, settin
 	return s.settingRepo.Set(ctx, SettingKeyOpenAIFastPolicySettings, string(data))
 }
 
+const openAIExperimentalPolicySettingsCacheTTL = 30 * time.Second
+
+type cachedOpenAIExperimentalPolicySettings struct {
+	settings  OpenAIExperimentalPolicySettings
+	expiresAt time.Time
+}
+
+// GetOpenAIExperimentalPolicySettings 获取 OpenAI 全局实验性功能策略配置
+func (s *SettingService) GetOpenAIExperimentalPolicySettings(ctx context.Context) (*OpenAIExperimentalPolicySettings, error) {
+	if s == nil || s.settingRepo == nil {
+		return DefaultOpenAIExperimentalPolicySettings(), nil
+	}
+	if cached, ok := s.openAIExperimentalPolicyCache.Load().(*cachedOpenAIExperimentalPolicySettings); ok && cached != nil && time.Now().Before(cached.expiresAt) {
+		result := cached.settings
+		return &result, nil
+	}
+
+	settings := DefaultOpenAIExperimentalPolicySettings()
+	value, err := s.settingRepo.GetValue(ctx, SettingKeyOpenAIExperimentalPolicySettings)
+	if err != nil {
+		if !errors.Is(err, ErrSettingNotFound) {
+			return nil, fmt.Errorf("get openai experimental policy settings: %w", err)
+		}
+	} else if strings.TrimSpace(value) != "" {
+		parsed := *DefaultOpenAIExperimentalPolicySettings()
+		if err := json.Unmarshal([]byte(value), &parsed); err != nil {
+			slog.Warn("failed to unmarshal openai experimental policy settings, falling back to defaults",
+				"error", err,
+				"key", SettingKeyOpenAIExperimentalPolicySettings)
+		} else {
+			settings = &parsed
+		}
+	}
+
+	s.openAIExperimentalPolicyCache.Store(&cachedOpenAIExperimentalPolicySettings{
+		settings:  *settings,
+		expiresAt: time.Now().Add(openAIExperimentalPolicySettingsCacheTTL),
+	})
+	result := *settings
+	return &result, nil
+}
+
+// SetOpenAIExperimentalPolicySettings 设置 OpenAI 全局实验性功能策略配置
+func (s *SettingService) SetOpenAIExperimentalPolicySettings(ctx context.Context, settings *OpenAIExperimentalPolicySettings) error {
+	if settings == nil {
+		return fmt.Errorf("settings cannot be nil")
+	}
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return fmt.Errorf("marshal openai experimental policy settings: %w", err)
+	}
+	if err := s.settingRepo.Set(ctx, SettingKeyOpenAIExperimentalPolicySettings, string(data)); err != nil {
+		return err
+	}
+	s.openAIExperimentalPolicyCache.Store(&cachedOpenAIExperimentalPolicySettings{
+		settings:  *settings,
+		expiresAt: time.Now().Add(openAIExperimentalPolicySettingsCacheTTL),
+	})
+	return nil
+}
+
 // SetStreamTimeoutSettings 设置流超时处理配置
 func (s *SettingService) SetStreamTimeoutSettings(ctx context.Context, settings *StreamTimeoutSettings) error {
 	if settings == nil {

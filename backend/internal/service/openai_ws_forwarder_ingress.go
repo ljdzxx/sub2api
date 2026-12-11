@@ -105,6 +105,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			ctx = withOpenAIFastPolicyContext(ctx, settings)
 		}
 	}
+	if openAIExperimentalPolicySettingsFromContext(ctx) == nil {
+		ctx = withOpenAIExperimentalPolicyContext(ctx, s.resolveOpenAIExperimentalPolicySettings(ctx))
+	}
 
 	// The handler normally owns this registration across retry attempts. Direct
 	// callers still get the same session-scoped preemption behavior here.

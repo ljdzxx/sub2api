@@ -1042,21 +1042,6 @@
               </p>
             </div>
             <div class="space-y-5 p-6">
-              <div class="flex items-center justify-between gap-4">
-                <div>
-                  <h3 class="text-sm font-medium text-gray-900 dark:text-white">
-                    {{ t("admin.settings.openaiFastPolicy.ignoreUpstreamTier") }}
-                  </h3>
-                  <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    {{ t("admin.settings.openaiFastPolicy.ignoreUpstreamTierHint") }}
-                  </p>
-                </div>
-                <Toggle
-                  v-model="openaiFastPolicyForm.apikey_fast_ignore_upstream_tier"
-                  :aria-label="t('admin.settings.openaiFastPolicy.ignoreUpstreamTier')"
-                  data-testid="apikey-fast-ignore-upstream-tier"
-                />
-              </div>
               <!-- Empty state -->
               <div
                 v-if="openaiFastPolicyForm.rules.length === 0"
@@ -1390,6 +1375,54 @@
                 <p class="mt-2 text-xs text-gray-400 dark:text-gray-500">
                   {{ t("admin.settings.openaiFastPolicy.saveHint") }}
                 </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- OpenAI Experimental Features Policy Settings -->
+          <div class="card">
+            <div
+              class="border-b border-gray-100 px-6 py-4 dark:border-dark-700"
+            >
+              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+                {{ t("admin.settings.openaiExperimentalPolicy.title") }}
+              </h2>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ t("admin.settings.openaiExperimentalPolicy.description") }}
+              </p>
+            </div>
+            <div class="space-y-5 p-6">
+              <div class="flex items-center justify-between gap-4">
+                <div>
+                  <h3 class="text-sm font-medium text-gray-900 dark:text-white">
+                    {{ t("admin.settings.openaiExperimentalPolicy.ignoreUpstreamTier") }}
+                  </h3>
+                  <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    {{ t("admin.settings.openaiExperimentalPolicy.ignoreUpstreamTierHint") }}
+                  </p>
+                </div>
+                <Toggle
+                  v-model="openaiExperimentalPolicyForm.apikey_fast_ignore_upstream_tier"
+                  @update:model-value="openaiExperimentalPolicyLoaded = true"
+                  :aria-label="t('admin.settings.openaiExperimentalPolicy.ignoreUpstreamTier')"
+                  data-testid="apikey-fast-ignore-upstream-tier"
+                />
+              </div>
+              <div class="flex items-center justify-between gap-4 border-t border-gray-100 pt-5 dark:border-dark-700">
+                <div>
+                  <h3 class="text-sm font-medium text-gray-900 dark:text-white">
+                    {{ t("admin.settings.openaiExperimentalPolicy.forceResponseModelMatch") }}
+                  </h3>
+                  <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    {{ t("admin.settings.openaiExperimentalPolicy.forceResponseModelMatchHint") }}
+                  </p>
+                </div>
+                <Toggle
+                  v-model="openaiExperimentalPolicyForm.force_response_model_match"
+                  @update:model-value="openaiExperimentalPolicyLoaded = true"
+                  :aria-label="t('admin.settings.openaiExperimentalPolicy.forceResponseModelMatch')"
+                  data-testid="openai-force-response-model-match"
+                />
               </div>
             </div>
           </div>
@@ -9231,12 +9264,18 @@ const betaPolicyForm = reactive({
 
 // OpenAI Fast/Flex Policy 状态
 const openaiFastPolicyForm = reactive({
-  apikey_fast_ignore_upstream_tier: false,
   rules: [] as OpenAIFastPolicyRule[],
 });
 // 标记 openai_fast_policy_settings 是否已成功从后端加载，
 // 避免后端 GET 出错或字段缺失时，保存把默认规则覆盖成空数组。
 const openaiFastPolicyLoaded = ref(false);
+
+// OpenAI 实验性功能策略状态（默认均开启）
+const openaiExperimentalPolicyForm = reactive({
+  apikey_fast_ignore_upstream_tier: true,
+  force_response_model_match: true,
+});
+const openaiExperimentalPolicyLoaded = ref(false);
 
 const tablePageSizeMin = 5;
 const tablePageSizeMax = 1000;
@@ -11150,8 +11189,6 @@ async function loadSettings() {
       settings.openai_fast_policy_settings &&
       Array.isArray(settings.openai_fast_policy_settings.rules)
     ) {
-      openaiFastPolicyForm.apikey_fast_ignore_upstream_tier =
-        settings.openai_fast_policy_settings.apikey_fast_ignore_upstream_tier ?? false;
       openaiFastPolicyForm.rules =
         settings.openai_fast_policy_settings.rules.map((rule) => ({
           ...rule,
@@ -11161,6 +11198,14 @@ async function loadSettings() {
             : [],
         }));
       openaiFastPolicyLoaded.value = true;
+    }
+
+    if (settings.openai_experimental_policy_settings) {
+      openaiExperimentalPolicyForm.apikey_fast_ignore_upstream_tier =
+        settings.openai_experimental_policy_settings.apikey_fast_ignore_upstream_tier ?? true;
+      openaiExperimentalPolicyForm.force_response_model_match =
+        settings.openai_experimental_policy_settings.force_response_model_match ?? true;
+      openaiExperimentalPolicyLoaded.value = true;
     }
 
     // Load web search emulation config separately
@@ -11748,7 +11793,6 @@ async function saveSettings() {
     // 否则省略整个字段，让后端保留既有规则（含默认值）。
     if (openaiFastPolicyLoaded.value) {
       payload.openai_fast_policy_settings = {
-        apikey_fast_ignore_upstream_tier: openaiFastPolicyForm.apikey_fast_ignore_upstream_tier,
         rules: openaiFastPolicyForm.rules.map((rule) => {
           const whitelist = (rule.model_whitelist || [])
             .map((p) => p.trim())
@@ -11777,6 +11821,15 @@ async function saveSettings() {
       };
     }
 
+    if (openaiExperimentalPolicyLoaded.value) {
+      payload.openai_experimental_policy_settings = {
+        apikey_fast_ignore_upstream_tier:
+          openaiExperimentalPolicyForm.apikey_fast_ignore_upstream_tier,
+        force_response_model_match:
+          openaiExperimentalPolicyForm.force_response_model_match,
+      };
+    }
+
     payload.default_platform_quotas = sanitizePlatformQuotasMap(form.default_platform_quotas);
     payload.account_scheduling_thresholds = sanitizeAccountSchedulingThresholdsMap(
       form.account_scheduling_thresholds,
@@ -11787,7 +11840,11 @@ async function saveSettings() {
       adminAPI.settings.updateSettings(payload),
     );
     for (const [key, value] of Object.entries(updated)) {
-      if (key === "openai_fast_policy_settings") continue;
+      if (
+        key === "openai_fast_policy_settings" ||
+        key === "openai_experimental_policy_settings"
+      )
+        continue;
       if (value !== null && value !== undefined) {
         (form as Record<string, unknown>)[key] = value;
       }
@@ -11851,8 +11908,6 @@ async function saveSettings() {
       updated.openai_fast_policy_settings &&
       Array.isArray(updated.openai_fast_policy_settings.rules)
     ) {
-      openaiFastPolicyForm.apikey_fast_ignore_upstream_tier =
-        updated.openai_fast_policy_settings.apikey_fast_ignore_upstream_tier ?? false;
       openaiFastPolicyForm.rules =
         updated.openai_fast_policy_settings.rules.map((rule) => ({
           ...rule,
@@ -11862,6 +11917,13 @@ async function saveSettings() {
             : [],
         }));
       openaiFastPolicyLoaded.value = true;
+    }
+    if (updated.openai_experimental_policy_settings) {
+      openaiExperimentalPolicyForm.apikey_fast_ignore_upstream_tier =
+        updated.openai_experimental_policy_settings.apikey_fast_ignore_upstream_tier ?? true;
+      openaiExperimentalPolicyForm.force_response_model_match =
+        updated.openai_experimental_policy_settings.force_response_model_match ?? true;
+      openaiExperimentalPolicyLoaded.value = true;
     }
     // Save web search emulation config separately (errors handled internally)
     const wsOk = await saveWebSearchConfig();

@@ -1304,7 +1304,7 @@ func TestForwardAsRawChatCompletions_ForceMatchUsesPreChannelMappingModel(t *tes
 			rec := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(rec)
 			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
-			group := &Group{Platform: PlatformOpenAI, OpenAIExperimentalFeaturesEnabled: true, ForceResponseModelMatch: true}
+			group := &Group{Platform: PlatformOpenAI}
 			requestContext := context.WithValue(req.Context(), ctxkey.Group, group)
 			requestContext = context.WithValue(requestContext, ctxkey.Model, requestedModel)
 			c.Request = req.WithContext(requestContext)

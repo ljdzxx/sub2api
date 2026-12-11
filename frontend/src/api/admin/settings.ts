@@ -780,6 +780,9 @@ export interface SystemSettings {
   // OpenAI fast/flex policy
   openai_fast_policy_settings?: OpenAIFastPolicySettings;
 
+  // OpenAI experimental features policy
+  openai_experimental_policy_settings?: OpenAIExperimentalPolicySettings;
+
   // Allow user view error requests
   allow_user_view_error_requests: boolean;
 }
@@ -1091,6 +1094,9 @@ export interface UpdateSettingsRequest {
 
   // OpenAI fast/flex policy
   openai_fast_policy_settings?: OpenAIFastPolicySettings;
+
+  // OpenAI experimental features policy
+  openai_experimental_policy_settings?: OpenAIExperimentalPolicySettings;
 
   allow_user_view_error_requests?: boolean;
 }
@@ -1527,8 +1533,15 @@ export interface OpenAIFastPolicyRule {
  * OpenAI fast/flex policy settings interface.
  */
 export interface OpenAIFastPolicySettings {
-  apikey_fast_ignore_upstream_tier?: boolean;
   rules: OpenAIFastPolicyRule[];
+}
+
+/**
+ * OpenAI experimental features policy settings interface.
+ */
+export interface OpenAIExperimentalPolicySettings {
+  apikey_fast_ignore_upstream_tier: boolean;
+  force_response_model_match: boolean;
 }
 
 // ==================== Beta Policy Settings ====================

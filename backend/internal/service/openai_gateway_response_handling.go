@@ -348,7 +348,7 @@ func (s *OpenAIGatewayService) handleStreamingResponseWithReasoning(ctx context.
 		MarkResponseCommitted(c)
 	}
 
-	responseModel, needModelReplace := openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
+	responseModel, needModelReplace := s.openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
 	var createdAtStamper responsesCreatedAtStamper
 	streamOutputAccumulator := apicompat.NewBufferedResponseAccumulator()
 	streamOutputAccumulator.XAIServerSideSearch = account != nil && account.IsGrok()
@@ -2054,7 +2054,7 @@ func (s *OpenAIGatewayService) handleSSEToJSON(resp *http.Response, c *gin.Conte
 		restoredBody = restoreOpenAIResponsesInstructionsEchoInResponse(c, restoredBody)
 		body = ensureOpenAIResponseObjectCreatedAt(restoredBody)
 	} else {
-		if responseModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, mappedModel); shouldRewrite {
+		if responseModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, mappedModel); shouldRewrite {
 			bodyText = s.setModelInSSEBody(bodyText, responseModel)
 		}
 		bodyText = restoreOpenAIResponsesInstructionsEchoInSSEBody(c, bodyText)

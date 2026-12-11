@@ -39,67 +39,76 @@ func TestMappedResponseModelPreservesOtherData(t *testing.T) {
 func TestForceResponseModelMatchUsesOriginalClientModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, passthrough := range []bool{false, true} {
-		for _, masterEnabled := range []bool{false, true} {
-			for _, kind := range []string{"json", "chat", "responses"} {
-				name := kind
-				if passthrough {
-					name += "/passthrough"
-				}
-				if masterEnabled {
-					name += "/enabled"
-				} else {
-					name += "/master-disabled"
-				}
-				t.Run(name, func(t *testing.T) {
-					const requestedModel = "gpt-public"
-					const channelMappedModel = "gpt-6-luna"
-					const upstreamModel = "gpt-public-2026-10-01"
-					payload := `{"model":"` + upstreamModel + `","text":"keep","tool":{"model":"nested"},"usage":{"prompt_tokens":1,"completion_tokens":1}}`
-					wantModel := upstreamModel
-					if masterEnabled {
-						wantModel = requestedModel
+		for _, globalEnabled := range []bool{false, true} {
+			for _, platform := range []string{PlatformOpenAI, PlatformAnthropic} {
+				for _, kind := range []string{"json", "chat", "responses"} {
+					name := kind + "/" + platform
+					if passthrough {
+						name += "/passthrough"
 					}
-					if kind == "responses" {
-						payload = `{"type":"response.completed","response":{"id":"resp_1","model":"` + upstreamModel + `","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`
+					if globalEnabled {
+						name += "/enabled"
+					} else {
+						name += "/disabled"
 					}
-					body := payload
-					contentType := "application/json"
-					if kind != "json" {
-						body = "data: " + payload + "\n\ndata: [DONE]\n\n"
-						contentType = "text/event-stream"
-					}
-
-					rec := httptest.NewRecorder()
-					c, _ := gin.CreateTestContext(rec)
-					req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-					group := &Group{Platform: PlatformOpenAI, OpenAIExperimentalFeaturesEnabled: masterEnabled, ForceResponseModelMatch: true}
-					requestContext := context.WithValue(req.Context(), ctxkey.Group, group)
-					requestContext = context.WithValue(requestContext, ctxkey.Model, requestedModel)
-					c.Request = req.WithContext(requestContext)
-					resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}
-					svc := &OpenAIGatewayService{}
-					account := &Account{ID: 1}
-					var err error
-					if kind == "json" {
-						if passthrough {
-							_, err = svc.handleNonStreamingResponsePassthrough(context.Background(), resp, c, account, channelMappedModel, channelMappedModel)
-						} else {
-							_, err = svc.handleNonStreamingResponse(context.Background(), resp, c, account, channelMappedModel, channelMappedModel)
+					t.Run(name, func(t *testing.T) {
+						const requestedModel = "gpt-public"
+						const channelMappedModel = "gpt-6-luna"
+						const upstreamModel = "gpt-public-2026-10-01"
+						payload := `{"model":"` + upstreamModel + `","text":"keep","tool":{"model":"nested"},"usage":{"prompt_tokens":1,"completion_tokens":1}}`
+						wantModel := upstreamModel
+						if globalEnabled && platform == PlatformOpenAI {
+							wantModel = requestedModel
 						}
-					} else if passthrough {
-						_, err = svc.handleStreamingResponsePassthrough(context.Background(), resp, c, account, time.Now(), channelMappedModel, channelMappedModel)
-					} else {
-						_, err = svc.handleStreamingResponse(context.Background(), resp, c, account, time.Now(), channelMappedModel, channelMappedModel)
-					}
-					require.NoError(t, err)
-					if kind == "responses" {
-						require.Contains(t, rec.Body.String(), `"response":{"id":"resp_1","model":"`+wantModel+`"`)
-					} else {
-						require.Contains(t, rec.Body.String(), `"model":"`+wantModel+`"`)
-						require.Contains(t, rec.Body.String(), `"model":"nested"`)
-					}
-					require.Equal(t, upstreamModel, observedUpstreamResponseModel(c))
-				})
+						if kind == "responses" {
+							payload = `{"type":"response.completed","response":{"id":"resp_1","model":"` + upstreamModel + `","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`
+						}
+						body := payload
+						contentType := "application/json"
+						if kind != "json" {
+							body = "data: " + payload + "\n\ndata: [DONE]\n\n"
+							contentType = "text/event-stream"
+						}
+
+						rec := httptest.NewRecorder()
+						c, _ := gin.CreateTestContext(rec)
+						req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+						group := &Group{Platform: platform, OpenAIExperimentalFeaturesEnabled: false}
+						requestContext := context.WithValue(req.Context(), ctxkey.Group, group)
+						requestContext = context.WithValue(requestContext, ctxkey.Model, requestedModel)
+						c.Request = req.WithContext(requestContext)
+						resp := &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {contentType}}, Body: io.NopCloser(strings.NewReader(body))}
+						var expSettings *OpenAIExperimentalPolicySettings
+						if !globalEnabled {
+							expSettings = &OpenAIExperimentalPolicySettings{
+								APIKeyFastIgnoreUpstreamTier: true,
+								ForceResponseModelMatch:      false,
+							}
+						}
+						svc := newOpenAIGatewayServiceWithExperimentalSettings(t, nil, expSettings)
+						account := &Account{ID: 1}
+						var err error
+						if kind == "json" {
+							if passthrough {
+								_, err = svc.handleNonStreamingResponsePassthrough(context.Background(), resp, c, account, channelMappedModel, channelMappedModel)
+							} else {
+								_, err = svc.handleNonStreamingResponse(context.Background(), resp, c, account, channelMappedModel, channelMappedModel)
+							}
+						} else if passthrough {
+							_, err = svc.handleStreamingResponsePassthrough(context.Background(), resp, c, account, time.Now(), channelMappedModel, channelMappedModel)
+						} else {
+							_, err = svc.handleStreamingResponse(context.Background(), resp, c, account, time.Now(), channelMappedModel, channelMappedModel)
+						}
+						require.NoError(t, err)
+						if kind == "responses" {
+							require.Contains(t, rec.Body.String(), `"response":{"id":"resp_1","model":"`+wantModel+`"`)
+						} else {
+							require.Contains(t, rec.Body.String(), `"model":"`+wantModel+`"`)
+							require.Contains(t, rec.Body.String(), `"model":"nested"`)
+						}
+						require.Equal(t, upstreamModel, observedUpstreamResponseModel(c))
+					})
+				}
 			}
 		}
 	}

@@ -57,4 +57,22 @@ describe('OpenAI Fast/Flex policy locale keys', () => {
     )
     expect(en.admin.settings.openaiFastPolicy.modelWhitelistHint).not.toContain('whitelist')
   })
+
+  it('exposes global OpenAI experimental features policy copy in zh and en', () => {
+    expect(zh.admin.settings.openaiExperimentalPolicy).toMatchObject({
+      title: 'OpenAI 实验性功能策略',
+      ignoreUpstreamTier: 'API Key Fast请求忽略上游返回',
+      forceResponseModelMatch: '强制响应模型与请求模型一致'
+    })
+    expect(zh.admin.settings.openaiExperimentalPolicy.ignoreUpstreamTierHint).toContain('默认开启')
+    expect(zh.admin.settings.openaiExperimentalPolicy.forceResponseModelMatchHint).toContain('默认开启')
+
+    expect(en.admin.settings.openaiExperimentalPolicy).toMatchObject({
+      title: 'OpenAI Experimental Features Policy',
+      ignoreUpstreamTier: 'Ignore upstream tier for API Key Fast requests',
+      forceResponseModelMatch: 'Force response model to match request model'
+    })
+    expect(en.admin.settings.openaiExperimentalPolicy.ignoreUpstreamTierHint).toContain('Enabled by default')
+    expect(en.admin.settings.openaiExperimentalPolicy.forceResponseModelMatchHint).toContain('Enabled by default')
+  })
 })

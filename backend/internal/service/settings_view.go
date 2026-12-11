@@ -718,8 +718,7 @@ type OpenAIFastPolicyRule struct {
 
 // OpenAIFastPolicySettings OpenAI fast 策略配置
 type OpenAIFastPolicySettings struct {
-	APIKeyFastIgnoreUpstreamTier bool                   `json:"apikey_fast_ignore_upstream_tier"`
-	Rules                        []OpenAIFastPolicyRule `json:"rules"`
+	Rules []OpenAIFastPolicyRule `json:"rules"`
 }
 
 // DefaultOpenAIFastPolicySettings 返回默认的 OpenAI fast 策略配置。
@@ -728,5 +727,19 @@ type OpenAIFastPolicySettings struct {
 func DefaultOpenAIFastPolicySettings() *OpenAIFastPolicySettings {
 	return &OpenAIFastPolicySettings{
 		Rules: []OpenAIFastPolicyRule{},
+	}
+}
+
+// OpenAIExperimentalPolicySettings OpenAI 全局实验性功能策略配置
+type OpenAIExperimentalPolicySettings struct {
+	APIKeyFastIgnoreUpstreamTier bool `json:"apikey_fast_ignore_upstream_tier"`
+	ForceResponseModelMatch      bool `json:"force_response_model_match"`
+}
+
+// DefaultOpenAIExperimentalPolicySettings 返回默认的 OpenAI 实验性功能策略配置（两项开关默认开启）。
+func DefaultOpenAIExperimentalPolicySettings() *OpenAIExperimentalPolicySettings {
+	return &OpenAIExperimentalPolicySettings{
+		APIKeyFastIgnoreUpstreamTier: true,
+		ForceResponseModelMatch:      true,
 	}
 }

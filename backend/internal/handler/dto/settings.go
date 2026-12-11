@@ -349,6 +349,9 @@ type SystemSettings struct {
 	// OpenAI fast/flex policy
 	OpenAIFastPolicySettings *OpenAIFastPolicySettings `json:"openai_fast_policy_settings,omitempty"`
 
+	// OpenAI experimental feature policy
+	OpenAIExperimentalPolicySettings *OpenAIExperimentalPolicySettings `json:"openai_experimental_policy_settings,omitempty"`
+
 	// 系统全局默认平台配额（key = platform，nil/缺省 = 不限制）
 	DefaultPlatformQuotas map[string]*service.DefaultPlatformQuotaSetting `json:"default_platform_quotas,omitempty"`
 
@@ -532,8 +535,19 @@ type OpenAIFastPolicyRule struct {
 
 // OpenAIFastPolicySettings OpenAI fast 策略配置 DTO
 type OpenAIFastPolicySettings struct {
-	APIKeyFastIgnoreUpstreamTier bool                   `json:"apikey_fast_ignore_upstream_tier"`
-	Rules                        []OpenAIFastPolicyRule `json:"rules"`
+	Rules []OpenAIFastPolicyRule `json:"rules"`
+}
+
+// OpenAIExperimentalPolicySettings OpenAI 全局实验性功能策略配置 DTO
+type OpenAIExperimentalPolicySettings struct {
+	APIKeyFastIgnoreUpstreamTier bool `json:"apikey_fast_ignore_upstream_tier"`
+	ForceResponseModelMatch      bool `json:"force_response_model_match"`
+}
+
+// OpenAIExperimentalPolicySettingsUpdate OpenAI 全局实验性功能策略配置更新 DTO
+type OpenAIExperimentalPolicySettingsUpdate struct {
+	APIKeyFastIgnoreUpstreamTier *bool `json:"apikey_fast_ignore_upstream_tier"`
+	ForceResponseModelMatch      *bool `json:"force_response_model_match"`
 }
 
 // EmailTemplateEventOption 描述可编辑的通知邮件事件。

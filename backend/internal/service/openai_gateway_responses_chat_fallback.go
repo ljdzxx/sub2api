@@ -191,7 +191,7 @@ func (s *OpenAIGatewayService) bufferChatCompletionsAsResponses(
 		return nil, err
 	}
 	responseModel := originalModel
-	if targetModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
+	if targetModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
 		responseModel = targetModel
 	}
 	responsesResp := apicompat.ChatCompletionsResponseToResponses(ccResp, responseModel, customTools, functionTools, toolSearch, namespaceTools)
@@ -238,7 +238,7 @@ func (s *OpenAIGatewayService) streamChatCompletionsAsResponses(
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
 
 	responseModel := originalModel
-	if targetModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
+	if targetModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
 		responseModel = targetModel
 	}
 	state := apicompat.NewChatCompletionsToResponsesStreamState(responseModel)

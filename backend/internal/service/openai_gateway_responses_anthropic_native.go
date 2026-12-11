@@ -289,7 +289,7 @@ func (s *OpenAIGatewayService) handleResponsesBufferedFromNativeAnthropic(
 	}
 	responsesResp := apicompat.AnthropicToResponsesResponse(finalResp)
 	responseModel := originalModel
-	if targetModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
+	if targetModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
 		responseModel = targetModel
 	}
 	responsesResp.Model = responseModel
@@ -349,7 +349,7 @@ func (s *OpenAIGatewayService) handleResponsesStreamingFromNativeAnthropic(
 
 	state := apicompat.NewAnthropicEventToResponsesState()
 	responseModel := originalModel
-	if targetModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
+	if targetModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
 		responseModel = targetModel
 	}
 	state.Model = responseModel

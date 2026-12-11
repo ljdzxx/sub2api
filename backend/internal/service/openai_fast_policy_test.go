@@ -59,11 +59,21 @@ func (s *openAIFastPolicyRepoStub) Delete(ctx context.Context, key string) error
 
 func newOpenAIGatewayServiceWithSettings(t *testing.T, settings *OpenAIFastPolicySettings) *OpenAIGatewayService {
 	t.Helper()
+	return newOpenAIGatewayServiceWithExperimentalSettings(t, settings, nil)
+}
+
+func newOpenAIGatewayServiceWithExperimentalSettings(t *testing.T, fastSettings *OpenAIFastPolicySettings, expSettings *OpenAIExperimentalPolicySettings) *OpenAIGatewayService {
+	t.Helper()
 	repo := &openAIFastPolicyRepoStub{values: map[string]string{}}
-	if settings != nil {
-		raw, err := json.Marshal(settings)
+	if fastSettings != nil {
+		raw, err := json.Marshal(fastSettings)
 		require.NoError(t, err)
 		repo.values[SettingKeyOpenAIFastPolicySettings] = string(raw)
+	}
+	if expSettings != nil {
+		raw, err := json.Marshal(expSettings)
+		require.NoError(t, err)
+		repo.values[SettingKeyOpenAIExperimentalPolicySettings] = string(raw)
 	}
 	return &OpenAIGatewayService{
 		settingService: NewSettingService(repo, &config.Config{}),

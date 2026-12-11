@@ -2259,7 +2259,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	// upstream created_at so a synthesized response.failed matches the stream.
 	var createdAtTracker responsesCreatedAtStamper
 	upstreamRequestID := strings.TrimSpace(resp.Header.Get("x-request-id"))
-	responseModel, needModelReplace := openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
+	responseModel, needModelReplace := s.openAIResponseModelRewriteTarget(c, originalModel, mappedModel)
 	// pendingLines 在首个可见输出前保留前导事件，确保无输出失败仍可安全 failover。
 	pendingLines := make([]string, 0, 8)
 
@@ -2807,7 +2807,7 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 		restoredBody = restoreCodexToolNamesFromContext(c, restoredBody)
 		body = restoreOpenAIResponsesInstructionsEchoInResponse(c, restoredBody)
 	} else {
-		if responseModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, mappedModel); shouldRewrite {
+		if responseModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, mappedModel); shouldRewrite {
 			bodyText = s.setModelInSSEBody(bodyText, responseModel)
 		}
 		bodyText = restoreOpenAIResponsesInstructionsEchoInSSEBody(c, bodyText)

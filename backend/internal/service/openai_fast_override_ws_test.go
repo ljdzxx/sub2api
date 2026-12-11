@@ -31,7 +31,7 @@ func TestAPIKeyFastOverrideWSTurns(t *testing.T) {
 				account.Extra["openai_apikey_responses_websockets_v2_mode"] = mode
 				upstream := newStagedPassthroughConn()
 				svc := newPassthroughLifecycleService(cfg, upstream)
-				svc.settingService = newOpenAIGatewayServiceWithSettings(t, &OpenAIFastPolicySettings{APIKeyFastIgnoreUpstreamTier: true}).settingService
+				svc.settingService = newOpenAIGatewayServiceWithSettings(t, nil).settingService
 				tiers := []string{"fast", "flex", "", "priority"}
 				events := make([]string, len(tiers))
 				for i := range tiers {

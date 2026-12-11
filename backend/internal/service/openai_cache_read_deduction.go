@@ -47,7 +47,6 @@ func normalizeGroupCacheReadDeduction(g *Group) error {
 	}
 	if g.Platform != PlatformOpenAI {
 		g.OpenAIExperimentalFeaturesEnabled = false
-		g.ForceResponseModelMatch = false
 		g.CacheReadDeductionPercent = 0
 		g.CacheReadAmplificationPercent = 0
 		g.CacheReadAmplificationMinInputTokens = 0

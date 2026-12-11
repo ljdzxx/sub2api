@@ -60,11 +60,12 @@ func TestCacheReadWriterFlushesJSONKeepaliveWithoutBypassingUsage(t *testing.T) 
 				require.NoError(t, err)
 				require.True(t, gjson.Valid(rec.Body.String()))
 				wantCacheWrite := 100
-				if accountEnabled {
-					wantCacheWrite = 500
-				}
 				if groupEnabled {
 					wantCacheWrite = 0
+				}
+				if accountEnabled {
+					normalInput := 1000 - 100 - wantCacheWrite
+					wantCacheWrite += normalInput / 2
 				}
 				require.EqualValues(t, wantCacheWrite, gjson.Get(rec.Body.String(), "usage.input_tokens_details.cache_write_tokens").Int())
 			})

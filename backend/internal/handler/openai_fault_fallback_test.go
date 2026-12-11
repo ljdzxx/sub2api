@@ -331,11 +331,9 @@ func TestOpenAIFaultFallback_ForceResponseModelMatchAfterChannelMapping(t *testi
 			const channelMappedModel = "gpt-6-luna"
 			groupID := int64(9411)
 			group := &service.Group{
-				ID:                                groupID,
-				Platform:                          service.PlatformOpenAI,
-				Status:                            service.StatusActive,
-				OpenAIExperimentalFeaturesEnabled: true,
-				ForceResponseModelMatch:           true,
+				ID:       groupID,
+				Platform: service.PlatformOpenAI,
+				Status:   service.StatusActive,
 			}
 			credentials := func(apiKey string) map[string]any {
 				return map[string]any{

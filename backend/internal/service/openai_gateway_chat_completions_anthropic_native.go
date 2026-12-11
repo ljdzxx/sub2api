@@ -286,7 +286,7 @@ func (s *OpenAIGatewayService) handleCCBufferedFromNativeAnthropic(
 
 	responsesResp := apicompat.AnthropicToResponsesResponse(finalResp)
 	responseModel := originalModel
-	if targetModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
+	if targetModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
 		responseModel = targetModel
 	}
 	ccResp := apicompat.ResponsesToChatCompletions(responsesResp, responseModel)
@@ -341,7 +341,7 @@ func (s *OpenAIGatewayService) handleCCStreamingFromNativeAnthropic(
 
 	anthState := apicompat.NewAnthropicEventToResponsesState()
 	responseModel := originalModel
-	if targetModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
+	if targetModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
 		responseModel = targetModel
 	}
 	anthState.Model = responseModel

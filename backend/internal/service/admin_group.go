@@ -648,7 +648,6 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		FreeOpenAIFast:                       input.FreeOpenAIFast,
 		OpenAIFreeTierOverride:               input.OpenAIFreeTierOverride,
 		OpenAIExperimentalFeaturesEnabled:    input.OpenAIExperimentalFeaturesEnabled,
-		ForceResponseModelMatch:              input.ForceResponseModelMatch,
 		CacheReadDeductionPercent:            input.CacheReadDeductionPercent,
 		CacheReadAmplificationPercent:        input.CacheReadAmplificationPercent,
 		CacheReadAmplificationMinInputTokens: input.CacheReadAmplificationMinInputTokens,
@@ -1065,9 +1064,6 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.OpenAIExperimentalFeaturesEnabled != nil {
 		group.OpenAIExperimentalFeaturesEnabled = *input.OpenAIExperimentalFeaturesEnabled
-	}
-	if input.ForceResponseModelMatch != nil {
-		group.ForceResponseModelMatch = *input.ForceResponseModelMatch
 	}
 	if input.CacheReadAmplificationPercent != nil {
 		group.CacheReadAmplificationPercent = *input.CacheReadAmplificationPercent

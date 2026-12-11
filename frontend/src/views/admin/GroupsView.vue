@@ -1597,19 +1597,6 @@
           </p>
           <div v-if="createForm.openai_experimental_features_enabled" class="mt-4 space-y-4">
             <div>
-              <div class="flex items-center justify-between gap-4">
-                <label class="text-sm text-gray-600 dark:text-gray-400">
-                  {{ t('admin.groups.cacheReadDeduction.forceResponseModelMatch') }}
-                </label>
-                <Toggle
-                  data-testid="create-force-response-model-match"
-                  :aria-label="t('admin.groups.cacheReadDeduction.forceResponseModelMatch')"
-                  v-model="createForm.force_response_model_match"
-                />
-              </div>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.cacheReadDeduction.forceResponseModelMatchHint') }}</p>
-            </div>
-            <div>
               <label class="input-label" for="createForm-cache-read-deduction">{{ t('admin.groups.cacheReadDeduction.title') }}</label>
               <input id="createForm-cache-read-deduction" v-model.number="createForm.cache_read_deduction_percent" type="number" min="0" max="100" step="0.01" class="input" />
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.cacheReadDeduction.hint') }}</p>
@@ -3279,19 +3266,6 @@
             {{ t('admin.groups.cacheReadDeduction.enabledHint') }}
           </p>
           <div v-if="editForm.openai_experimental_features_enabled" class="mt-4 space-y-4">
-            <div>
-              <div class="flex items-center justify-between gap-4">
-                <label class="text-sm text-gray-600 dark:text-gray-400">
-                  {{ t('admin.groups.cacheReadDeduction.forceResponseModelMatch') }}
-                </label>
-                <Toggle
-                  data-testid="edit-force-response-model-match"
-                  :aria-label="t('admin.groups.cacheReadDeduction.forceResponseModelMatch')"
-                  v-model="editForm.force_response_model_match"
-                />
-              </div>
-              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.groups.cacheReadDeduction.forceResponseModelMatchHint') }}</p>
-            </div>
             <div>
               <label class="input-label" for="editForm-cache-read-deduction">{{ t('admin.groups.cacheReadDeduction.title') }}</label>
               <input id="editForm-cache-read-deduction" v-model.number="editForm.cache_read_deduction_percent" type="number" min="0" max="100" step="0.01" class="input" />
@@ -5050,7 +5024,6 @@ const createForm = reactive({
   free_openai_fast: false,
   openai_free_tier_override: "" as OpenAIFreeTierOverride,
   openai_experimental_features_enabled: false,
-  force_response_model_match: false,
   cache_read_deduction_percent: 0,
   cache_read_amplification_percent: 0,
   cache_read_amplification_min_input_tokens: 0,
@@ -5425,7 +5398,6 @@ const editForm = reactive({
   free_openai_fast: false,
   openai_free_tier_override: "" as OpenAIFreeTierOverride,
   openai_experimental_features_enabled: false,
-  force_response_model_match: false,
   cache_read_deduction_percent: 0,
   cache_read_amplification_percent: 0,
   cache_read_amplification_min_input_tokens: 0,
@@ -5925,7 +5897,6 @@ const closeCreateModal = () => {
   createForm.free_openai_fast = false;
   createForm.openai_free_tier_override = "";
   createForm.openai_experimental_features_enabled = false;
-  createForm.force_response_model_match = false;
   createForm.cache_read_deduction_percent = 0;
   createForm.cache_read_amplification_percent = 0;
   createForm.cache_read_amplification_min_input_tokens = 0;
@@ -6057,7 +6028,6 @@ const handleCreateGroup = async () => {
       ),
       cache_read_deduction_percent: createForm.platform === "openai" ? Number(createForm.cache_read_deduction_percent) : 0,
       openai_experimental_features_enabled: createForm.platform === "openai" && createForm.openai_experimental_features_enabled,
-      force_response_model_match: createForm.platform === "openai" && createForm.force_response_model_match,
       cache_read_amplification_percent: createForm.platform === "openai" ? Number(createForm.cache_read_amplification_percent) : 0,
       cache_read_amplification_min_input_tokens: createForm.platform === "openai" ? Number(createForm.cache_read_amplification_min_input_tokens) : 0,
       transfer_cache_write_to_input: createForm.platform === "openai" && createForm.transfer_cache_write_to_input,
@@ -6219,7 +6189,6 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.free_openai_fast = group.free_openai_fast ?? false;
   editForm.openai_free_tier_override = group.openai_free_tier_override ?? "";
   editForm.openai_experimental_features_enabled = group.openai_experimental_features_enabled ?? false;
-  editForm.force_response_model_match = group.force_response_model_match ?? false;
   editForm.cache_read_deduction_percent = group.cache_read_deduction_percent ?? 0;
   editForm.cache_read_amplification_percent = group.cache_read_amplification_percent ?? 0;
   editForm.cache_read_amplification_min_input_tokens = group.cache_read_amplification_min_input_tokens ?? 0;
@@ -6363,7 +6332,6 @@ const closeEditModal = () => {
   editForm.free_openai_fast = false;
   editForm.openai_free_tier_override = "";
   editForm.openai_experimental_features_enabled = false;
-  editForm.force_response_model_match = false;
   editForm.cache_read_deduction_percent = 0;
   editForm.cache_read_amplification_percent = 0;
   editForm.cache_read_amplification_min_input_tokens = 0;
@@ -6429,7 +6397,6 @@ const handleUpdateGroup = async () => {
       ),
       cache_read_deduction_percent: editForm.platform === "openai" ? Number(editForm.cache_read_deduction_percent) : 0,
       openai_experimental_features_enabled: editForm.platform === "openai" && editForm.openai_experimental_features_enabled,
-      force_response_model_match: editForm.platform === "openai" && editForm.force_response_model_match,
       cache_read_amplification_percent: editForm.platform === "openai" ? Number(editForm.cache_read_amplification_percent) : 0,
       cache_read_amplification_min_input_tokens: editForm.platform === "openai" ? Number(editForm.cache_read_amplification_min_input_tokens) : 0,
       transfer_cache_write_to_input: editForm.platform === "openai" && editForm.transfer_cache_write_to_input,

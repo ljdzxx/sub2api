@@ -16,7 +16,7 @@ func TestAPIKeyAuthSnapshotGroupForceOpenAIFastRoundtrip(t *testing.T) {
 		Group: &Group{
 			ID: groupID, Name: "fast-roundtrip", Platform: PlatformOpenAI, Status: StatusActive,
 			OpenAIFreeTierOverride: OpenAIFreeTierUltrafast,
-			Hydrated:               true, ForceOpenAIFast: true, FreeOpenAIFast: true, OpenAIExperimentalFeaturesEnabled: true, ForceResponseModelMatch: true,
+			Hydrated:               true, ForceOpenAIFast: true, FreeOpenAIFast: true, OpenAIExperimentalFeaturesEnabled: true,
 			CacheReadDeductionPercent: 20.25, CacheReadAmplificationPercent: 20, CacheReadAmplificationMinInputTokens: 10000,
 		},
 	}
@@ -36,7 +36,6 @@ func TestAPIKeyAuthSnapshotGroupForceOpenAIFastRoundtrip(t *testing.T) {
 	require.True(t, materialized.Group.FreeOpenAIFast)
 	require.Equal(t, OpenAIFreeTierUltrafast, materialized.Group.OpenAIFreeTierOverride)
 	require.True(t, materialized.Group.OpenAIExperimentalFeaturesEnabled)
-	require.True(t, materialized.Group.ForceResponseModelMatch)
 	require.Equal(t, 20.25, materialized.Group.CacheReadDeductionPercent)
 	require.Equal(t, 20.0, materialized.Group.CacheReadAmplificationPercent)
 	require.EqualValues(t, 10000, materialized.Group.CacheReadAmplificationMinInputTokens)

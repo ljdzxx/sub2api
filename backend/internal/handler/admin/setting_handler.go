@@ -410,6 +410,13 @@ func (h *SettingHandler) GetSettings(c *gin.Context) {
 		payload.OpenAIFastPolicySettings = openaiFastPolicySettingsToDTO(fastPolicy)
 	}
 
+	// OpenAI experimental feature policy (stored under a dedicated setting key)
+	if expPolicy, err := h.settingService.GetOpenAIExperimentalPolicySettings(c.Request.Context()); err != nil {
+		slog.Error("openai_experimental_policy_settings_get_failed", "error", err)
+	} else if expPolicy != nil {
+		payload.OpenAIExperimentalPolicySettings = openaiExperimentalPolicySettingsToDTO(expPolicy)
+	}
+
 	// Default platform quotas（JSON map）
 	if platformQuotas, err := h.settingService.GetDefaultPlatformQuotas(c.Request.Context()); err != nil {
 		slog.Error("default_platform_quotas_get_failed", "error", err)
@@ -429,7 +436,7 @@ func openaiFastPolicySettingsToDTO(s *service.OpenAIFastPolicySettings) *dto.Ope
 	for i, r := range s.Rules {
 		rules[i] = dto.OpenAIFastPolicyRule(r)
 	}
-	return &dto.OpenAIFastPolicySettings{Rules: rules, APIKeyFastIgnoreUpstreamTier: s.APIKeyFastIgnoreUpstreamTier}
+	return &dto.OpenAIFastPolicySettings{Rules: rules}
 }
 
 // openaiFastPolicySettingsFromDTO converts dto -> service for OpenAI fast policy.
@@ -451,7 +458,34 @@ func openaiFastPolicySettingsFromDTO(s *dto.OpenAIFastPolicySettings) *service.O
 		}
 		rules[i].ServiceTier = tier
 	}
-	return &service.OpenAIFastPolicySettings{Rules: rules, APIKeyFastIgnoreUpstreamTier: s.APIKeyFastIgnoreUpstreamTier}
+	return &service.OpenAIFastPolicySettings{Rules: rules}
+}
+
+func openaiExperimentalPolicySettingsToDTO(s *service.OpenAIExperimentalPolicySettings) *dto.OpenAIExperimentalPolicySettings {
+	if s == nil {
+		return nil
+	}
+	return &dto.OpenAIExperimentalPolicySettings{
+		APIKeyFastIgnoreUpstreamTier: s.APIKeyFastIgnoreUpstreamTier,
+		ForceResponseModelMatch:      s.ForceResponseModelMatch,
+	}
+}
+
+func openaiExperimentalPolicySettingsFromUpdateDTO(s *dto.OpenAIExperimentalPolicySettingsUpdate, current *service.OpenAIExperimentalPolicySettings) *service.OpenAIExperimentalPolicySettings {
+	if s == nil {
+		return nil
+	}
+	base := service.DefaultOpenAIExperimentalPolicySettings()
+	if current != nil {
+		*base = *current
+	}
+	if s.APIKeyFastIgnoreUpstreamTier != nil {
+		base.APIKeyFastIgnoreUpstreamTier = *s.APIKeyFastIgnoreUpstreamTier
+	}
+	if s.ForceResponseModelMatch != nil {
+		base.ForceResponseModelMatch = *s.ForceResponseModelMatch
+	}
+	return base
 }
 
 func loginAgreementDocumentsToDTO(items []service.LoginAgreementDocument) []dto.LoginAgreementDocument {

@@ -429,9 +429,7 @@ func TestResponsesFromNativeAnthropic_ForceResponseModelMatchAfterChannelMapping
 			c, _ := gin.CreateTestContext(rec)
 			req := httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
 			group := &Group{
-				Platform:                          PlatformOpenAI,
-				OpenAIExperimentalFeaturesEnabled: true,
-				ForceResponseModelMatch:           true,
+				Platform: PlatformOpenAI,
 			}
 			requestContext := context.WithValue(req.Context(), ctxkey.Group, group)
 			requestContext = context.WithValue(requestContext, ctxkey.Model, requestedModel)

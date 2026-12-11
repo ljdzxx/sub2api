@@ -394,7 +394,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
 		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 
-		if responseModel, shouldRewrite := openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
+		if responseModel, shouldRewrite := s.openAIResponseModelRewriteTarget(c, originalModel, upstreamModel); shouldRewrite {
 			line = s.setModelInSSELine(line, responseModel)
 		}
 		writeLine(line)
