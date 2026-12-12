@@ -69,19 +69,24 @@ func TestAPIKeyFastOverrideEligibility(t *testing.T) {
 
 func TestAPIKeyFastOverrideResponseAndBilling(t *testing.T) {
 	for _, tc := range []struct {
-		name, tier, observed, action string
-		enabled, group, want         bool
+		name, tier, observed, action     string
+		enabled, group, relayOptIn, want bool
+		wantBilling                      string
 	}{
-		{name: "enabled fast default", tier: "fast", observed: "default", enabled: true, want: true},
-		{name: "enabled priority flex", tier: "priority", observed: "flex", enabled: true, want: true},
-		{name: "enabled missing response tier", tier: "fast", enabled: true, want: true},
-		{name: "disabled", tier: "priority", observed: "default"},
-		{name: "forced group", observed: "default", enabled: true, group: true, want: true},
-		{name: "flex unchanged", tier: "flex", observed: "flex", enabled: true},
-		{name: "scale unchanged", tier: "scale", observed: "scale", enabled: true},
+		{name: "enabled fast default", tier: "fast", observed: "default", enabled: true, want: true, wantBilling: "priority"},
+		{name: "enabled priority flex", tier: "priority", observed: "flex", enabled: true, want: true, wantBilling: "priority"},
+		{name: "enabled missing response tier", tier: "fast", enabled: true, want: true, wantBilling: "priority"},
+		{name: "disabled", tier: "priority", observed: "default", wantBilling: "default"},
+		{name: "both enabled default", tier: "priority", observed: "default", enabled: true, relayOptIn: true, want: true, wantBilling: "priority"},
+		{name: "both enabled flex", tier: "priority", observed: "flex", enabled: true, relayOptIn: true, want: true, wantBilling: "priority"},
+		{name: "relay only default", tier: "priority", observed: "default", relayOptIn: true, wantBilling: "priority"},
+		{name: "relay only flex", tier: "priority", observed: "flex", relayOptIn: true, wantBilling: "flex"},
+		{name: "forced group", observed: "default", enabled: true, group: true, want: true, wantBilling: "priority"},
+		{name: "flex unchanged", tier: "flex", observed: "flex", enabled: true, wantBilling: "flex"},
+		{name: "scale unchanged", tier: "scale", observed: "scale", enabled: true, wantBilling: "scale"},
 		{name: "filtered fast", tier: "fast", observed: "default", enabled: true, action: BetaPolicyActionFilter},
-		{name: "global force missing", observed: "default", enabled: true, action: OpenAIFastPolicyActionForcePriority},
-		{name: "global force flex", tier: "flex", observed: "default", enabled: true, action: OpenAIFastPolicyActionForcePriority},
+		{name: "global force missing", observed: "default", enabled: true, action: OpenAIFastPolicyActionForcePriority, wantBilling: "default"},
+		{name: "global force flex", tier: "flex", observed: "default", enabled: true, action: OpenAIFastPolicyActionForcePriority, wantBilling: "default"},
 	} {
 		for _, route := range []string{"responses", "passthrough", "chat", "chat_responses", "responses_chat"} {
 			for _, stream := range []bool{false, true} {
@@ -101,6 +106,10 @@ func TestAPIKeyFastOverrideResponseAndBilling(t *testing.T) {
 					})
 					svc.cfg = &config.Config{Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false}}}
 					account := &Account{ID: 7, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "sk-test"}, Extra: map[string]any{"openai_responses_supported": true}}
+					if tc.relayOptIn {
+						account.Credentials["base_url"] = "https://relay.example/v1"
+						account.Extra[OpenAIIgnoreDefaultServiceTierDowngradeExtraKey] = true
+					}
 					if route == "chat" || route == "responses_chat" {
 						account.Extra["openai_responses_supported"] = false
 					}
@@ -168,13 +177,9 @@ func TestAPIKeyFastOverrideResponseAndBilling(t *testing.T) {
 					}
 					logs := &openAIRecordUsageLogRepoStub{inserted: true}
 					billing := newOpenAIRecordUsageServiceForTest(logs, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
-					wantTier := ResolveOpenAIServiceTierBilling(account, optionalStringValue(result.ServiceTier), result.UpstreamResponseServiceTier).Billing
-					if tc.want {
-						wantTier = "priority"
-					}
 					require.NoError(t, billing.RecordUsage(ctx, &OpenAIRecordUsageInput{Result: result, APIKey: &APIKey{ID: 1}, User: &User{ID: 2}, Account: account}))
-					require.Equal(t, wantTier, optionalStringValue(logs.lastLog.ServiceTier))
-					wantCost, err := billing.billingService.CalculateCostWithServiceTier("gpt-5.4", UsageTokens{InputTokens: 100, OutputTokens: 50}, 1, wantTier)
+					require.Equal(t, tc.wantBilling, optionalStringValue(logs.lastLog.ServiceTier))
+					wantCost, err := billing.billingService.CalculateCostWithServiceTier("gpt-5.4", UsageTokens{InputTokens: 100, OutputTokens: 50}, 1, tc.wantBilling)
 					require.NoError(t, err)
 					require.InDelta(t, wantCost.TotalCost, logs.lastLog.TotalCost, 1e-10)
 				})
