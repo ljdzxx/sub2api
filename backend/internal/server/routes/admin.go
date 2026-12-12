@@ -193,6 +193,7 @@ func registerDistillationAuditRoutes(admin *gin.RouterGroup, h *handler.Handlers
 		distillation.GET("/config", h.Admin.DistillationAudit.GetConfig)
 		distillation.PUT("/config", h.Admin.DistillationAudit.UpdateConfig)
 		distillation.GET("/accounts/search", h.Admin.DistillationAudit.SearchAccounts)
+		distillation.GET("/users/search", h.Admin.DistillationAudit.SearchUsers)
 		distillation.GET("/status", h.Admin.DistillationAudit.GetStatus)
 		distillation.GET("/logs", h.Admin.DistillationAudit.ListLogs)
 		distillation.POST("/scan", h.Admin.DistillationAudit.RunScan)

@@ -95,9 +95,48 @@
             </div>
 
             <div class="space-y-4 p-6">
+              <div
+                data-test="auto-scheduler-status"
+                class="flex flex-col gap-2 rounded-lg border px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                :class="
+                  isAutoScheduleActive
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-900/20 dark:text-emerald-200'
+                    : 'border-gray-200 bg-gray-50 text-gray-600 dark:border-dark-700 dark:bg-dark-800/70 dark:text-gray-300'
+                "
+              >
+                <div class="flex items-center gap-2 font-medium">
+                  <span
+                    class="inline-block h-2 w-2 flex-shrink-0 rounded-full"
+                    :class="isAutoScheduleActive ? 'animate-pulse bg-emerald-500' : 'bg-gray-400'"
+                  ></span>
+                  <span>{{ schedulerSummaryText }}</span>
+                </div>
+                <span v-if="isAutoScheduleActive" class="font-mono text-xs opacity-90">
+                  {{ t('admin.distillationAudit.runtime.nextScanAt') }}:
+                  {{ status?.next_scan_at ? formatDateTime(status.next_scan_at) : t('admin.distillationAudit.runtime.nextScanPending') }}
+                </span>
+              </div>
+
               <div class="grid grid-cols-2 gap-3">
                 <div class="rounded-lg bg-gray-50 p-3.5 dark:bg-dark-700/50">
-                  <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.runtime.lastScanAt') }}</p>
+                  <div class="flex items-center justify-between gap-1">
+                    <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.runtime.lastScanAt') }}</p>
+                    <span
+                      v-if="status?.last_scan_source"
+                      class="inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium"
+                      :class="
+                        status.last_scan_source === 'auto'
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                          : 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300'
+                      "
+                    >
+                      {{
+                        status.last_scan_source === 'auto'
+                          ? t('admin.distillationAudit.runtime.sourceAuto')
+                          : t('admin.distillationAudit.runtime.sourceManual')
+                      }}
+                    </span>
+                  </div>
                   <p class="mt-1.5 truncate text-sm font-semibold text-gray-900 dark:text-white">
                     {{ status?.last_scan_at ? formatDateTime(status.last_scan_at) : t('admin.distillationAudit.runtime.neverScanned') }}
                   </p>
@@ -106,6 +145,14 @@
                   <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.runtime.lastScanDuration') }}</p>
                   <p class="mt-1.5 text-sm font-semibold text-gray-900 dark:text-white">
                     {{ status?.last_scan_at ? `${status.last_scan_duration_ms} ms` : '-' }}
+                  </p>
+                  <p class="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400">
+                    {{
+                      t('admin.distillationAudit.runtime.autoScansMeta', {
+                        auto: formatNumber(status?.auto_scans ?? 0),
+                        manual: formatNumber(status?.manual_scans ?? 0),
+                      })
+                    }}
                   </p>
                 </div>
                 <div class="rounded-lg bg-gray-50 p-3.5 dark:bg-dark-700/50">
@@ -118,10 +165,14 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 <div class="rounded-lg border border-gray-100 p-3 dark:border-dark-700">
                   <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.runtime.totalThrottled') }}</p>
                   <p class="mt-1 text-lg font-semibold text-amber-600 dark:text-amber-300">{{ formatNumber(status?.total_throttled ?? 0) }}</p>
+                </div>
+                <div class="rounded-lg border border-gray-100 p-3 dark:border-dark-700">
+                  <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.runtime.totalCircuitBroken') }}</p>
+                  <p class="mt-1 text-lg font-semibold text-rose-600 dark:text-rose-300">{{ formatNumber(status?.total_circuit_broken ?? 0) }}</p>
                 </div>
                 <div class="rounded-lg border border-gray-100 p-3 dark:border-dark-700">
                   <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.runtime.totalKeysDisabled') }}</p>
@@ -151,16 +202,87 @@
 
             <div class="p-6">
               <div
-                v-if="!status?.active_penalties || status.active_penalties.length === 0"
+                v-if="!hasAnyActivePenalties"
                 class="rounded-lg border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400"
               >
                 {{ t('admin.distillationAudit.runtime.emptyPenalties') }}
               </div>
 
-              <div v-else class="max-h-[280px] space-y-3 overflow-y-auto pr-1">
+              <div v-else class="max-h-[300px] space-y-3 overflow-y-auto pr-1">
                 <div
-                  v-for="penalty in status.active_penalties"
-                  :key="penalty.user_id"
+                  v-for="fpPenalty in status?.active_fingerprint_penalties ?? []"
+                  :key="`fp-${fpPenalty.user_id}-${fpPenalty.client_fingerprint}`"
+                  data-test="active-fp-penalty-item"
+                  class="flex flex-col gap-3 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-900/40 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="truncate text-sm font-semibold text-gray-900 dark:text-white">
+                        {{ fpPenalty.user_email || `UID ${fpPenalty.user_id}` }}
+                      </span>
+                      <span class="text-xs text-gray-400">UID {{ fpPenalty.user_id }}</span>
+                      <span
+                        v-if="fpPenalty.is_relay_user"
+                        class="inline-flex rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200"
+                      >
+                        {{ t('admin.distillationAudit.runtime.relayBadge') }}
+                      </span>
+                      <span
+                        class="inline-flex rounded-md px-2 py-0.5 text-xs font-medium"
+                        :class="fpPenaltyLevelBadgeClass(fpPenalty.level)"
+                      >
+                        {{ fpPenaltyLevelLabel(fpPenalty.level) }}
+                      </span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                      <span
+                        class="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-gray-700 shadow-sm dark:bg-dark-800 dark:text-gray-200"
+                        :title="fpPenalty.client_fingerprint"
+                      >
+                        {{ formatShortFingerprint(fpPenalty.client_fingerprint) }}
+                      </span>
+                      <span v-if="fpPenalty.fingerprint_source" class="text-gray-500 dark:text-gray-400">
+                        {{ fpSourceLabel(fpPenalty.fingerprint_source) }}
+                      </span>
+                      <span v-if="fpPenalty.level >= 2" class="font-medium text-rose-600 dark:text-rose-300">
+                        {{ t('admin.distillationAudit.runtime.circuitBrokenLimits') }}
+                      </span>
+                      <span v-else-if="fpPenalty.applied_rpm_limit || fpPenalty.applied_concurrency">
+                        {{
+                          t('admin.distillationAudit.runtime.appliedLimits', {
+                            rpm: fpPenalty.applied_rpm_limit ?? '-',
+                            conc: fpPenalty.applied_concurrency ?? '-',
+                          })
+                        }}
+                      </span>
+                      <span v-if="fpPenalty.expires_at">
+                        {{ t('admin.distillationAudit.runtime.expiresAt', { time: formatDateTime(fpPenalty.expires_at) }) }}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    :data-test="`restore-fp-penalty-${fpPenalty.user_id}-${fpPenalty.client_fingerprint}`"
+                    class="inline-flex flex-shrink-0 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-900/60 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/30"
+                    :disabled="restoringTargetKey === `${fpPenalty.user_id}:${fpPenalty.client_fingerprint}`"
+                    @click="handleRestoreFingerprint(fpPenalty.user_id, fpPenalty.client_fingerprint)"
+                  >
+                    <Icon
+                      name="checkCircle"
+                      size="xs"
+                      :class="restoringTargetKey === `${fpPenalty.user_id}:${fpPenalty.client_fingerprint}` ? 'animate-spin' : ''"
+                    />
+                    {{
+                      restoringTargetKey === `${fpPenalty.user_id}:${fpPenalty.client_fingerprint}`
+                        ? t('common.processing')
+                        : t('admin.distillationAudit.runtime.restoreFingerprint')
+                    }}
+                  </button>
+                </div>
+
+                <div
+                  v-for="penalty in status?.active_penalties ?? []"
+                  :key="`acct-${penalty.user_id}`"
                   class="flex flex-col gap-3 rounded-lg border border-gray-100 bg-gray-50/70 p-3.5 dark:border-dark-700 dark:bg-dark-900/40 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div class="min-w-0 space-y-1">
@@ -283,6 +405,66 @@
               </div>
             </div>
 
+            <div
+              v-if="allowlistUsersCount > 0"
+              data-test="allowlist-users-overview"
+              class="flex flex-col gap-2 rounded-lg border border-purple-100 bg-purple-50/60 px-3 py-2 dark:border-purple-900/40 dark:bg-purple-900/15 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div class="flex min-w-0 items-center gap-2 text-sm text-purple-900 dark:text-purple-200">
+                <Icon name="shield" size="sm" class="flex-shrink-0 text-purple-500" />
+                <span class="font-medium">{{ t('admin.distillationAudit.userLists.allowlistTitle') }}</span>
+                <span class="truncate text-purple-700/80 dark:text-purple-300/80">
+                  {{ t('admin.distillationAudit.userLists.summaryCount', { count: allowlistUsersCount }) }}
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="u in allowlistUserPreviewItems"
+                  :key="u.id"
+                  class="inline-flex max-w-[200px] items-center gap-1 truncate rounded-md bg-white px-2 py-1 text-xs text-gray-700 shadow-sm dark:bg-dark-800 dark:text-gray-200"
+                >
+                  <span class="font-mono text-gray-400">UID {{ u.id }}</span>
+                  <span class="truncate">{{ u.email || u.username || `UID ${u.id}` }}</span>
+                </span>
+                <span
+                  v-if="hiddenAllowlistUserCount > 0"
+                  class="inline-flex rounded-md bg-white px-2 py-1 text-xs text-gray-500 shadow-sm dark:bg-dark-800 dark:text-gray-400"
+                >
+                  +{{ hiddenAllowlistUserCount }}
+                </span>
+              </div>
+            </div>
+
+            <div
+              v-if="relayUsersCount > 0"
+              data-test="relay-users-overview"
+              class="flex flex-col gap-2 rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2 dark:border-indigo-900/40 dark:bg-indigo-900/15 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div class="flex min-w-0 items-center gap-2 text-sm text-indigo-900 dark:text-indigo-200">
+                <Icon name="users" size="sm" class="flex-shrink-0 text-indigo-500" />
+                <span class="font-medium">{{ t('admin.distillationAudit.userLists.relayTitle') }}</span>
+                <span class="truncate text-indigo-700/80 dark:text-indigo-300/80">
+                  {{ t('admin.distillationAudit.userLists.summaryCount', { count: relayUsersCount }) }}
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="u in relayUserPreviewItems"
+                  :key="u.id"
+                  class="inline-flex max-w-[200px] items-center gap-1 truncate rounded-md bg-white px-2 py-1 text-xs text-gray-700 shadow-sm dark:bg-dark-800 dark:text-gray-200"
+                >
+                  <span class="font-mono text-gray-400">UID {{ u.id }}</span>
+                  <span class="truncate">{{ u.email || u.username || `UID ${u.id}` }}</span>
+                </span>
+                <span
+                  v-if="hiddenRelayUserCount > 0"
+                  class="inline-flex rounded-md bg-white px-2 py-1 text-xs text-gray-500 shadow-sm dark:bg-dark-800 dark:text-gray-400"
+                >
+                  +{{ hiddenRelayUserCount }}
+                </span>
+              </div>
+            </div>
+
             <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
               <Select v-model="filters.result" :options="resultOptions" @change="reloadLogsFromFirstPage" />
               <Select v-model="filters.group_id" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
@@ -340,8 +522,28 @@
                     </td>
                     <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700 dark:text-gray-300">{{ row.group_name || '-' }}</td>
                     <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700 dark:text-gray-300">
-                      <div>{{ row.user_email || '-' }}</div>
-                      <div v-if="row.user_id" class="text-xs text-gray-400">UID {{ row.user_id }}</div>
+                      <div class="flex items-center gap-1.5">
+                        <span>{{ row.user_email || '-' }}</span>
+                        <span
+                          v-if="row.is_relay_user"
+                          class="inline-flex rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200"
+                        >
+                          {{ t('admin.distillationAudit.runtime.relayBadge') }}
+                        </span>
+                      </div>
+                      <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">
+                        <span v-if="row.user_id">UID {{ row.user_id }}</span>
+                        <span
+                          v-if="row.client_fingerprint"
+                          class="inline-flex rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[11px] text-gray-600 dark:bg-dark-700 dark:text-gray-300"
+                          :title="row.client_fingerprint"
+                        >
+                          {{ formatShortFingerprint(row.client_fingerprint) }}
+                        </span>
+                        <span v-if="row.fingerprint_source" class="text-[11px] text-gray-400">
+                          {{ fpSourceLabel(row.fingerprint_source) }}
+                        </span>
+                      </div>
                     </td>
                     <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-700 dark:text-gray-300">
                       <div>{{ row.api_key_name || '-' }}</div>
@@ -372,11 +574,17 @@
                         v-if="canRestoreRow(row)"
                         type="button"
                         class="mt-2 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-900/60 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/30"
-                        :disabled="restoringUserID === row.user_id"
-                        @click="row.user_id && handleRestoreUser(row.user_id)"
+                        :disabled="isRowRestoring(row)"
+                        @click="handleRestoreRow(row)"
                       >
-                        <Icon name="checkCircle" size="xs" :class="restoringUserID === row.user_id ? 'animate-spin' : ''" />
-                        {{ restoringUserID === row.user_id ? t('common.processing') : t('admin.distillationAudit.runtime.restoreUser') }}
+                        <Icon name="checkCircle" size="xs" :class="isRowRestoring(row) ? 'animate-spin' : ''" />
+                        {{
+                          isRowRestoring(row)
+                            ? t('common.processing')
+                            : isFingerprintOnlyRow(row)
+                              ? t('admin.distillationAudit.runtime.restoreFingerprint')
+                              : t('admin.distillationAudit.runtime.restoreUser')
+                        }}
                       </button>
                     </td>
                     <td class="max-w-[260px] px-5 py-4 text-sm text-gray-700 dark:text-gray-300">
@@ -591,6 +799,30 @@
               :group-ids="configForm.group_ids"
               :search-fn="searchDistillationAccounts"
             />
+
+            <DistillationUserListSelector
+              v-model="configForm.allowlist_users"
+              test-prefix="allowlist-user"
+              :title="t('admin.distillationAudit.userLists.allowlistTitle')"
+              :hint="t('admin.distillationAudit.userLists.allowlistHint')"
+              :search-placeholder="t('admin.distillationAudit.userLists.allowlistSearchPlaceholder')"
+              :other-list-ids="relayFormUserIds"
+              :search-fn="searchDistillationUsers"
+              @added="onAllowlistUserAdded"
+            />
+
+            <DistillationUserListSelector
+              v-model="configForm.relay_users"
+              test-prefix="relay-user"
+              :title="t('admin.distillationAudit.userLists.relayTitle')"
+              :hint="t('admin.distillationAudit.userLists.relayHint')"
+              :search-placeholder="t('admin.distillationAudit.userLists.relaySearchPlaceholder')"
+              :badge-text="t('admin.distillationAudit.runtime.relayBadge')"
+              badge-class="bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200"
+              :other-list-ids="allowlistFormUserIds"
+              :search-fn="searchDistillationUsers"
+              @added="onRelayUserAdded"
+            />
           </div>
 
           <!-- Tab 3: Signals & Weights -->
@@ -729,7 +961,7 @@
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.settings.strikeWindowHoursHint') }}</p>
             </div>
 
-            <!-- Tier 1 -->
+            <!-- Tier 1: Sub-Fingerprint Dynamic Throttle -->
             <div class="space-y-3 rounded-lg border border-amber-100 bg-amber-50/40 p-4 dark:border-amber-900/40 dark:bg-amber-900/10">
               <div class="flex items-start justify-between gap-3">
                 <div>
@@ -754,7 +986,28 @@
               </div>
             </div>
 
-            <!-- Tier 2 -->
+            <!-- Tier 2: Same Sub-Fingerprint Circuit Break -->
+            <div class="space-y-3 rounded-lg border border-rose-100 bg-rose-50/40 p-4 dark:border-rose-900/40 dark:bg-rose-900/10">
+              <div class="flex items-start justify-between gap-3">
+                <div>
+                  <h4 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.distillationAudit.settings.circuitBreakTitle') }}</h4>
+                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.settings.circuitBreakDesc') }}</p>
+                </div>
+                <Toggle v-model="configForm.circuit_break_enabled" />
+              </div>
+              <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label class="input-label">{{ t('admin.distillationAudit.settings.circuitBreakStrikeThreshold') }}</label>
+                  <input v-model.number="configForm.circuit_break_strike_threshold" type="number" min="1" max="100" class="input" />
+                </div>
+                <div>
+                  <label class="input-label">{{ t('admin.distillationAudit.settings.circuitBreakDurationMinutes') }}</label>
+                  <input v-model.number="configForm.circuit_break_duration_minutes" type="number" min="5" max="10080" class="input" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Tier 3: Non-Relay Multi-Fingerprint Rotation Disable API Key -->
             <div class="space-y-3 rounded-lg border border-orange-100 bg-orange-50/40 p-4 dark:border-orange-900/40 dark:bg-orange-900/10">
               <div class="flex items-start justify-between gap-3">
                 <div>
@@ -839,7 +1092,19 @@
             </div>
             <div class="rounded-lg border border-gray-100 bg-gray-50 p-3.5 dark:border-dark-700 dark:bg-dark-800/70">
               <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.table.user') }}</p>
-              <p class="mt-1 truncate text-sm font-semibold text-gray-900 dark:text-white">{{ detailRow.user_email || '-' }}</p>
+              <div class="mt-1 flex items-center gap-1.5">
+                <p class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ detailRow.user_email || '-' }}</p>
+                <span
+                  v-if="detailRow.is_relay_user"
+                  class="inline-flex shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200"
+                >
+                  {{ t('admin.distillationAudit.runtime.relayBadge') }}
+                </span>
+              </div>
+              <p v-if="detailRow.client_fingerprint" class="mt-1 truncate font-mono text-xs text-gray-500 dark:text-gray-400" :title="detailRow.client_fingerprint">
+                {{ detailRow.client_fingerprint }}
+                <span v-if="detailRow.fingerprint_source">({{ fpSourceLabel(detailRow.fingerprint_source) }})</span>
+              </p>
             </div>
             <div class="rounded-lg border border-gray-100 bg-gray-50 p-3.5 dark:border-dark-700 dark:bg-dark-800/70">
               <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.distillationAudit.table.result') }}</p>
@@ -958,7 +1223,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -968,6 +1233,7 @@ import Toggle from '@/components/common/Toggle.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector.vue'
 import RiskControlExcludedAccountsSelector from '@/components/admin/RiskControlExcludedAccountsSelector.vue'
+import DistillationUserListSelector from '@/components/admin/DistillationUserListSelector.vue'
 import { adminAPI } from '@/api/admin'
 import type {
   DistillationAuditConfig,
@@ -975,6 +1241,8 @@ import type {
   DistillationAuditMode,
   DistillationAuditRuntimeStatus,
   DistillationFeatureThresholds,
+  DistillationUserSummary,
+  SearchDistillationUsersParams,
 } from '@/api/admin/distillationAudit'
 import type {
   ContentModerationExcludedAccount,
@@ -1060,6 +1328,10 @@ function createDefaultConfig(): DistillationAuditConfig {
     group_ids: [],
     excluded_account_ids: [],
     excluded_accounts: [],
+    allowlist_user_ids: [],
+    allowlist_users: [],
+    relay_user_ids: [],
+    relay_users: [],
     model_filter: { type: 'all', models: [] },
     features: createDefaultFeatures(),
     strike_window_hours: 24,
@@ -1067,6 +1339,9 @@ function createDefaultConfig(): DistillationAuditConfig {
     throttle_rpm: 10,
     throttle_concurrency: 1,
     throttle_duration_minutes: 60,
+    circuit_break_enabled: true,
+    circuit_break_strike_threshold: 2,
+    circuit_break_duration_minutes: 120,
     disable_key_enabled: true,
     disable_key_strike_threshold: 2,
     auto_ban_enabled: true,
@@ -1086,6 +1361,7 @@ const statusLoading = ref(false)
 const manualScanning = ref(false)
 const logsLoading = ref(false)
 const restoringUserID = ref<number | null>(null)
+const restoringTargetKey = ref<string | null>(null)
 const settingsOpen = ref(false)
 const activeSettingsTab = ref<SettingsTab>('basic')
 const groupSearch = ref('')
@@ -1123,6 +1399,8 @@ const configForm = reactive({
   all_groups: true,
   group_ids: [] as number[],
   excluded_accounts: [] as ContentModerationExcludedAccount[],
+  allowlist_users: [] as DistillationUserSummary[],
+  relay_users: [] as DistillationUserSummary[],
   model_filter_type: 'all' as ContentModerationModelFilterType,
   model_filter_models: [] as string[],
   features: createDefaultFeatures(),
@@ -1132,6 +1410,9 @@ const configForm = reactive({
   throttle_rpm: 10,
   throttle_concurrency: 1,
   throttle_duration_minutes: 60,
+  circuit_break_enabled: true,
+  circuit_break_strike_threshold: 2,
+  circuit_break_duration_minutes: 120,
   disable_key_enabled: true,
   disable_key_strike_threshold: 2,
   auto_ban_enabled: true,
@@ -1143,6 +1424,20 @@ const configForm = reactive({
 
 const searchDistillationAccounts = (params: SearchContentModerationAccountsParams) =>
   adminAPI.distillationAudit.searchAccounts(params)
+
+const searchDistillationUsers = (params: SearchDistillationUsersParams) =>
+  adminAPI.distillationAudit.searchUsers(params)
+
+const allowlistFormUserIds = computed(() => configForm.allowlist_users.map((u) => u.id))
+const relayFormUserIds = computed(() => configForm.relay_users.map((u) => u.id))
+
+function onAllowlistUserAdded(user: DistillationUserSummary) {
+  configForm.relay_users = configForm.relay_users.filter((item) => item.id !== user.id)
+}
+
+function onRelayUserAdded(user: DistillationUserSummary) {
+  configForm.allowlist_users = configForm.allowlist_users.filter((item) => item.id !== user.id)
+}
 
 const settingsTabs = computed(() => [
   { id: 'basic' as const, label: t('admin.distillationAudit.tabs.basic') },
@@ -1173,6 +1468,7 @@ const resultOptions = computed<SelectOption[]>(() => [
   { value: '', label: t('admin.distillationAudit.filters.allResults') },
   { value: 'hit', label: t('admin.distillationAudit.filters.hit') },
   { value: 'throttled', label: t('admin.distillationAudit.filters.throttled') },
+  { value: 'circuit_broken', label: t('admin.distillationAudit.filters.circuitBroken') },
   { value: 'key_disabled', label: t('admin.distillationAudit.filters.keyDisabled') },
   { value: 'banned', label: t('admin.distillationAudit.filters.banned') },
   { value: 'observe', label: t('admin.distillationAudit.filters.observe') },
@@ -1241,13 +1537,79 @@ const excludedAccountsSummary = computed(() =>
 const excludedAccountPreviewItems = computed(() => (savedConfig.value.excluded_accounts ?? []).slice(0, 4))
 const hiddenExcludedAccountCount = computed(() => Math.max(0, excludedAccountsCount.value - 4))
 
+function resolveSavedUsers(
+  users: DistillationUserSummary[] | undefined,
+  ids: number[] | undefined
+): DistillationUserSummary[] {
+  if (Array.isArray(users) && users.length > 0) {
+    return users
+  }
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return []
+  }
+  return ids.map((id) => ({ id, email: `UID ${id}`, status: 'active' }))
+}
+
+const resolvedAllowlistUsers = computed(() =>
+  resolveSavedUsers(savedConfig.value.allowlist_users, savedConfig.value.allowlist_user_ids)
+)
+const allowlistUsersCount = computed(() => resolvedAllowlistUsers.value.length)
+const allowlistUserPreviewItems = computed(() => resolvedAllowlistUsers.value.slice(0, 4))
+const hiddenAllowlistUserCount = computed(() => Math.max(0, allowlistUsersCount.value - 4))
+
+const resolvedRelayUsers = computed(() =>
+  resolveSavedUsers(savedConfig.value.relay_users, savedConfig.value.relay_user_ids)
+)
+const relayUsersCount = computed(() => resolvedRelayUsers.value.length)
+const relayUserPreviewItems = computed(() => resolvedRelayUsers.value.slice(0, 4))
+const hiddenRelayUserCount = computed(() => Math.max(0, relayUsersCount.value - 4))
+
+const hasAnyActivePenalties = computed(
+  () =>
+    Boolean(status.value?.active_fingerprint_penalties?.length) ||
+    Boolean(status.value?.active_penalties?.length)
+)
+
+const activeFingerprintKeySet = computed(() => {
+  const set = new Set<string>()
+  for (const item of status.value?.active_fingerprint_penalties ?? []) {
+    if (item.user_id && item.client_fingerprint) {
+      set.add(`${item.user_id}:${item.client_fingerprint}`)
+    }
+  }
+  return set
+})
+
+const isAutoScheduleActive = computed(() => {
+  const st = status.value
+  if (st && st.scheduler_active !== undefined) {
+    return st.scheduler_active
+  }
+  const cfg = savedConfig.value
+  return Boolean((st?.risk_control_enabled ?? true) && (st?.enabled ?? cfg.enabled) && (st?.mode ?? cfg.mode) !== 'off')
+})
+
+const schedulerSummaryText = computed(() => {
+  const interval = status.value?.scan_interval_minutes ?? savedConfig.value.scan_interval_minutes
+  const effectiveMode = status.value?.mode ?? savedConfig.value.mode
+  if (!isAutoScheduleActive.value) {
+    return t('admin.distillationAudit.runtime.schedulerStopped')
+  }
+  if (effectiveMode === 'enforce') {
+    return t('admin.distillationAudit.runtime.schedulerActiveEnforce', { interval })
+  }
+  return t('admin.distillationAudit.runtime.schedulerActiveObserve', { interval })
+})
+
 const overviewItems = computed<OverviewItem[]>(() => {
   const cfg = savedConfig.value
   const st = status.value
-  const isEnabled = Boolean(st?.enabled ?? cfg.enabled)
+  const isEnabled = isAutoScheduleActive.value
   const effectiveMode = st?.mode ?? cfg.mode
+  const throttledCount = (st?.active_throttled_count ?? 0) + (st?.active_fp_throttled_count ?? 0)
+  const circuitBrokenCount = st?.active_fp_circuit_broken_count ?? 0
   const activePenaltyTotal =
-    (st?.active_throttled_count ?? 0) + (st?.active_key_disabled_count ?? 0) + (st?.active_banned_count ?? 0)
+    throttledCount + circuitBrokenCount + (st?.active_key_disabled_count ?? 0) + (st?.active_banned_count ?? 0)
 
   return [
     {
@@ -1272,8 +1634,9 @@ const overviewItems = computed<OverviewItem[]>(() => {
       label: t('admin.distillationAudit.overview.scanStats'),
       value: `${formatNumber(st?.total_scans ?? 0)} / ${formatNumber(st?.total_hits ?? 0)}`,
       meta: t('admin.distillationAudit.overview.scanStatsMeta', {
+        auto: formatNumber(st?.auto_scans ?? 0),
+        manual: formatNumber(st?.manual_scans ?? 0),
         users: formatNumber(st?.total_evaluated_users ?? 0),
-        errors: formatNumber(st?.scan_errors ?? 0),
       }),
       icon: 'chart',
       iconClass: 'bg-sky-50 text-sky-600 dark:bg-sky-900/30 dark:text-sky-300',
@@ -1283,7 +1646,8 @@ const overviewItems = computed<OverviewItem[]>(() => {
       label: t('admin.distillationAudit.overview.activePenalties'),
       value: formatNumber(activePenaltyTotal),
       meta: t('admin.distillationAudit.overview.activePenaltiesMeta', {
-        throttled: st?.active_throttled_count ?? 0,
+        throttled: throttledCount,
+        circuitBroken: circuitBrokenCount,
         keys: st?.active_key_disabled_count ?? 0,
         banned: st?.active_banned_count ?? 0,
       }),
@@ -1325,6 +1689,8 @@ function applyConfigToForm(cfg: DistillationAuditConfig) {
   configForm.all_groups = cfg.all_groups
   configForm.group_ids = [...(cfg.group_ids ?? [])]
   configForm.excluded_accounts = [...(cfg.excluded_accounts ?? [])]
+  configForm.allowlist_users = [...resolveSavedUsers(cfg.allowlist_users, cfg.allowlist_user_ids)]
+  configForm.relay_users = [...resolveSavedUsers(cfg.relay_users, cfg.relay_user_ids)]
   configForm.model_filter_type = cfg.model_filter?.type ?? 'all'
   configForm.model_filter_models = [...(cfg.model_filter?.models ?? [])]
   configForm.features = {
@@ -1338,6 +1704,9 @@ function applyConfigToForm(cfg: DistillationAuditConfig) {
   configForm.throttle_rpm = cfg.throttle_rpm
   configForm.throttle_concurrency = cfg.throttle_concurrency
   configForm.throttle_duration_minutes = cfg.throttle_duration_minutes
+  configForm.circuit_break_enabled = cfg.circuit_break_enabled ?? true
+  configForm.circuit_break_strike_threshold = cfg.circuit_break_strike_threshold ?? 2
+  configForm.circuit_break_duration_minutes = cfg.circuit_break_duration_minutes ?? 120
   configForm.disable_key_enabled = cfg.disable_key_enabled
   configForm.disable_key_strike_threshold = cfg.disable_key_strike_threshold
   configForm.auto_ban_enabled = cfg.auto_ban_enabled
@@ -1387,6 +1756,8 @@ async function saveConfig() {
       all_groups: configForm.all_groups,
       group_ids: configForm.group_ids,
       excluded_account_ids: configForm.excluded_accounts.map((a) => a.id),
+      allowlist_user_ids: configForm.allowlist_users.map((u) => u.id),
+      relay_user_ids: configForm.relay_users.map((u) => u.id),
       model_filter: {
         type: configForm.model_filter_type,
         models: configForm.model_filter_type === 'all' ? [] : configForm.model_filter_models,
@@ -1400,6 +1771,9 @@ async function saveConfig() {
       throttle_rpm: configForm.throttle_rpm,
       throttle_concurrency: configForm.throttle_concurrency,
       throttle_duration_minutes: configForm.throttle_duration_minutes,
+      circuit_break_enabled: configForm.circuit_break_enabled,
+      circuit_break_strike_threshold: configForm.circuit_break_strike_threshold,
+      circuit_break_duration_minutes: configForm.circuit_break_duration_minutes,
       disable_key_enabled: configForm.disable_key_enabled,
       disable_key_strike_threshold: configForm.disable_key_strike_threshold,
       auto_ban_enabled: configForm.auto_ban_enabled,
@@ -1412,6 +1786,9 @@ async function saveConfig() {
     settingsOpen.value = false
     appStore.showSuccess(t('admin.distillationAudit.saved'))
     await loadStatus(true)
+    if (updated.enabled && updated.mode !== 'off') {
+      scheduleImmediateScanFollowup()
+    }
   } catch (error: unknown) {
     appStore.showError(extractApiErrorMessage(error, t('admin.distillationAudit.saveFailed')))
   } finally {
@@ -1487,9 +1864,51 @@ async function handleRestoreUser(userID: number) {
   }
 }
 
+async function handleRestoreFingerprint(userID: number, fingerprint: string) {
+  const key = `${userID}:${fingerprint}`
+  restoringTargetKey.value = key
+  try {
+    await adminAPI.distillationAudit.restoreUser(userID, fingerprint)
+    appStore.showSuccess(t('admin.distillationAudit.runtime.restoreFpSuccess'))
+    await Promise.all([loadStatus(true), loadLogs()])
+  } catch (error: unknown) {
+    appStore.showError(extractApiErrorMessage(error, t('admin.distillationAudit.runtime.restoreFailed')))
+  } finally {
+    restoringTargetKey.value = null
+  }
+}
+
+function isFingerprintOnlyRow(row: DistillationAuditLog): boolean {
+  if (!row.user_id || !row.client_fingerprint) return false
+  if (row.user_status === 'disabled' || (row.penalty_level ?? 0) > 0) return false
+  return activeFingerprintKeySet.value.has(`${row.user_id}:${row.client_fingerprint}`)
+}
+
+function isRowRestoring(row: DistillationAuditLog): boolean {
+  if (!row.user_id) return false
+  if (restoringUserID.value === row.user_id) return true
+  if (row.client_fingerprint && restoringTargetKey.value === `${row.user_id}:${row.client_fingerprint}`) {
+    return true
+  }
+  return false
+}
+
+function handleRestoreRow(row: DistillationAuditLog) {
+  if (!row.user_id) return
+  if (isFingerprintOnlyRow(row) && row.client_fingerprint) {
+    void handleRestoreFingerprint(row.user_id, row.client_fingerprint)
+    return
+  }
+  void handleRestoreUser(row.user_id)
+}
+
 function canRestoreRow(row: DistillationAuditLog): boolean {
   if (!row.user_id) return false
-  return row.user_status === 'disabled' || (row.penalty_level ?? 0) > 0
+  if (row.user_status === 'disabled' || (row.penalty_level ?? 0) > 0) return true
+  if (row.client_fingerprint && activeFingerprintKeySet.value.has(`${row.user_id}:${row.client_fingerprint}`)) {
+    return true
+  }
+  return false
 }
 
 function openDetail(row: DistillationAuditLog) {
@@ -1562,6 +1981,39 @@ function penaltyLevelBadgeClass(level: number): string {
   }
 }
 
+function fpPenaltyLevelLabel(level: number): string {
+  if (level >= 2) {
+    return t('admin.distillationAudit.runtime.fpLevel2')
+  }
+  return t('admin.distillationAudit.runtime.fpLevel1')
+}
+
+function fpPenaltyLevelBadgeClass(level: number): string {
+  if (level >= 2) {
+    return 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
+  }
+  return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
+}
+
+function fpSourceLabel(source?: string): string {
+  if (!source) return ''
+  const known = ['explicit_user', 'template', 'multi_turn', 'stateless_bucket', 'fp_rotation', 'legacy']
+  if (known.includes(source)) {
+    return t(`admin.distillationAudit.fpSources.${source}`)
+  }
+  return source
+}
+
+function formatShortFingerprint(fp?: string): string {
+  if (!fp) return '-'
+  if (fp.length <= 16) return fp
+  const colonIdx = fp.indexOf(':')
+  if (colonIdx > 0 && fp.length > colonIdx + 10) {
+    return `${fp.slice(0, colonIdx + 9)}…`
+  }
+  return `${fp.slice(0, 12)}…`
+}
+
 function actionLabel(row: DistillationAuditLog): string {
   const key = `admin.distillationAudit.actions.${row.action || 'none'}`
   return t(key)
@@ -1571,8 +2023,11 @@ function actionBadgeClass(row: DistillationAuditLog): string {
   switch (row.action) {
     case 'ban_user':
       return 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200'
+    case 'fp_circuit_break':
+      return 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
     case 'disable_key':
       return 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200'
+    case 'fp_throttle':
     case 'throttle':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'
     case 'observe':
@@ -1623,7 +2078,44 @@ async function initPage() {
   }
 }
 
+let statusPollTimer: ReturnType<typeof setInterval> | null = null
+let immediateFollowupTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleImmediateScanFollowup() {
+  if (immediateFollowupTimer) {
+    clearTimeout(immediateFollowupTimer)
+  }
+  immediateFollowupTimer = setTimeout(() => {
+    void pollRuntimeUpdates(true)
+  }, 600)
+}
+
+async function pollRuntimeUpdates(forceReloadLogs = false) {
+  if (typeof document !== 'undefined' && document.hidden) return
+  if (loading.value || manualScanning.value || saving.value) return
+  const prevTotalScans = status.value?.total_scans ?? 0
+  await loadStatus(true)
+  const nextTotalScans = status.value?.total_scans ?? 0
+  if ((forceReloadLogs || nextTotalScans > prevTotalScans) && pagination.page === 1 && !logsLoading.value) {
+    await loadLogs()
+  }
+}
+
 onMounted(() => {
   void initPage()
+  statusPollTimer = setInterval(() => {
+    void pollRuntimeUpdates(false)
+  }, 15000)
+})
+
+onUnmounted(() => {
+  if (statusPollTimer) {
+    clearInterval(statusPollTimer)
+    statusPollTimer = null
+  }
+  if (immediateFollowupTimer) {
+    clearTimeout(immediateFollowupTimer)
+    immediateFollowupTimer = null
+  }
 })
 </script>

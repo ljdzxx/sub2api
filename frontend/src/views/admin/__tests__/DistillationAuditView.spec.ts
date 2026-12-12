@@ -21,6 +21,7 @@ const {
   getConfig,
   updateConfig,
   searchAccounts,
+  searchUsers,
   getStatus,
   listLogs,
   runScan,
@@ -32,6 +33,7 @@ const {
   getConfig: vi.fn(),
   updateConfig: vi.fn(),
   searchAccounts: vi.fn(),
+  searchUsers: vi.fn(),
   getStatus: vi.fn(),
   listLogs: vi.fn(),
   runScan: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock('@/api/admin', () => ({
       getConfig,
       updateConfig,
       searchAccounts,
+      searchUsers,
       getStatus,
       listLogs,
       runScan,
@@ -110,6 +113,10 @@ const sampleConfig = (): DistillationAuditConfig => ({
   group_ids: [],
   excluded_account_ids: [19],
   excluded_accounts: [{ id: 19, name: 'OpenAI OAuth #19', platform: 'openai', type: 'oauth' }],
+  allowlist_user_ids: [501],
+  allowlist_users: [{ id: 501, email: 'vip-exempt@example.com', status: 'active' }],
+  relay_user_ids: [88],
+  relay_users: [{ id: 88, email: 'relay-hub@example.com', status: 'active' }],
   model_filter: { type: 'all', models: [] },
   features: {
     low_cache_hit_enabled: true,
@@ -149,11 +156,15 @@ const sampleConfig = (): DistillationAuditConfig => ({
 const sampleStatus = (): DistillationAuditRuntimeStatus => ({
   enabled: true,
   risk_control_enabled: true,
+  scheduler_active: true,
   mode: 'enforce',
   window_minutes: 30,
   scan_interval_minutes: 5,
   scanning: false,
+  next_scan_at: '2026-12-11T07:05:00Z',
   total_scans: 18,
+  auto_scans: 17,
+  manual_scans: 1,
   total_evaluated_users: 42,
   total_hits: 3,
   total_throttled: 2,
@@ -162,6 +173,7 @@ const sampleStatus = (): DistillationAuditRuntimeStatus => ({
   total_restored: 1,
   scan_errors: 0,
   last_scan_at: '2026-12-11T07:00:00Z',
+  last_scan_source: 'auto',
   last_scan_duration_ms: 34,
   last_scan_candidates: 4,
   last_scan_hits: 1,
@@ -182,6 +194,26 @@ const sampleStatus = (): DistillationAuditRuntimeStatus => ({
       updated_at: '2026-12-11T07:00:00Z',
     },
   ],
+  active_fingerprint_penalties: [
+    {
+      user_id: 88,
+      user_email: 'relay-hub@example.com',
+      user_status: 'active',
+      client_fingerprint: 'tpl:abcd1234ef567890',
+      fingerprint_source: 'template',
+      is_relay_user: true,
+      level: 1,
+      applied_rpm_limit: 10,
+      applied_concurrency: 1,
+      strike_count: 1,
+      throttled_at: '2026-12-11T07:00:00Z',
+      expires_at: '2026-12-11T08:00:00Z',
+      created_at: '2026-12-11T07:00:00Z',
+      updated_at: '2026-12-11T07:00:00Z',
+    },
+  ],
+  active_fp_throttled_count: 1,
+  active_fp_circuit_broken_count: 0,
   active_throttled_count: 1,
   active_key_disabled_count: 0,
   active_banned_count: 0,
@@ -327,12 +359,21 @@ describe('DistillationAuditView & integration surface', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('distiller@example.com')
+    expect(wrapper.text()).toContain('relay-hub@example.com')
+    expect(wrapper.text()).toContain('vip-exempt@example.com')
     expect(wrapper.text()).toContain('OpenAI OAuth #19')
+    expect(wrapper.get('[data-test="auto-scheduler-status"]').text()).toContain('schedulerActiveEnforce')
+    expect(wrapper.get('[data-test="auto-scheduler-status"]').text()).toContain('nextScanAt')
 
     // Trigger manual scan
     await wrapper.get('[data-test="run-manual-scan-btn"]').trigger('click')
     await flushPromises()
     expect(runScan).toHaveBeenCalledTimes(1)
+
+    // Unblock single sub-terminal fingerprint under relay account
+    await wrapper.get('[data-test="restore-fp-penalty-88-tpl:abcd1234ef567890"]').trigger('click')
+    await flushPromises()
+    expect(restoreUser).toHaveBeenCalledWith(88, 'tpl:abcd1234ef567890')
 
     // Restore restricted user
     await wrapper.get('[data-test="restore-penalty-user-77"]').trigger('click')
@@ -350,5 +391,13 @@ describe('DistillationAuditView & integration surface', () => {
     await wrapper.get('[data-test="save-distillation-config-btn"]').trigger('click')
     await flushPromises()
     expect(updateConfig).toHaveBeenCalledTimes(1)
+    expect(updateConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowlist_user_ids: [501],
+        relay_user_ids: [88],
+        circuit_break_enabled: true,
+      })
+    )
+    wrapper.unmount()
   })
 })

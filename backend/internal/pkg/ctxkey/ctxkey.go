@@ -90,4 +90,10 @@ const (
 
 	// ClaudeCodeVersion stores the extracted Claude Code version from User-Agent (e.g. "2.1.22")
 	ClaudeCodeVersion Key = "ctx_claude_code_version"
+
+	// DistillationFingerprint stores the sub-terminal fingerprint extracted at gateway ingress.
+	DistillationFingerprint Key = "ctx_distillation_fingerprint"
+
+	// DistillationFingerprintSource stores the signal layer that produced DistillationFingerprint.
+	DistillationFingerprintSource Key = "ctx_distillation_fingerprint_source"
 )

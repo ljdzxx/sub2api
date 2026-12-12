@@ -1052,10 +1052,12 @@ func ProvideDistillationAuditService(
 	authCacheInvalidator APIKeyAuthCacheInvalidator,
 	emailService *EmailService,
 	lockCache LeaderLockCache,
+	fpRateCache DistillationFingerprintRateCache,
 	db *sql.DB,
 ) *DistillationAuditService {
 	svc := NewDistillationAuditService(settingRepo, repo, groupRepo, userRepo, apiKeyRepo, authCacheInvalidator, emailService)
 	svc.SetLeaderLock(lockCache, db)
+	svc.SetFingerprintRateCache(fpRateCache)
 	svc.Start()
 	return svc
 }

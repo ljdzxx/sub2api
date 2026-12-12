@@ -48,6 +48,16 @@ func writeGenericSecurityAuditSSEError(c *gin.Context, status int, errType, code
 	flusher.Flush()
 }
 
+func securityAuditBlockErrType(decision *securityaudit.Decision, status int) string {
+	if status == http.StatusTooManyRequests {
+		return "rate_limit_error"
+	}
+	if decision != nil && decision.Kind == securityaudit.DecisionBlock {
+		return "permission_error"
+	}
+	return "api_error"
+}
+
 func (h *OpenAIGatewayHandler) openAISecurityAuditError(c *gin.Context, decision *securityaudit.Decision) {
 	if decision == nil {
 		return
@@ -58,10 +68,7 @@ func (h *OpenAIGatewayHandler) openAISecurityAuditError(c *gin.Context, decision
 	if securityAuditStreamCommitted(c) {
 		errType := code
 		if decision.Legacy == nil || !decision.Legacy.Blocked {
-			errType = "api_error"
-			if decision.Kind == securityaudit.DecisionBlock {
-				errType = "permission_error"
-			}
+			errType = securityAuditBlockErrType(decision, status)
 		}
 		if h != nil {
 			h.handleStreamingAwareErrorWithCode(c, status, errType, code, msg, true, false)
@@ -74,10 +81,10 @@ func (h *OpenAIGatewayHandler) openAISecurityAuditError(c *gin.Context, decision
 		h.errorResponse(c, status, code, msg)
 		return
 	}
-	errType := "api_error"
-	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+	if status == http.StatusTooManyRequests && c != nil {
+		c.Header("Retry-After", "60")
 	}
+	errType := securityAuditBlockErrType(decision, status)
 	c.JSON(status, gin.H{"error": gin.H{
 		"type": errType, "code": code, "message": msg,
 	}})
@@ -93,10 +100,7 @@ func (h *GatewayHandler) openAISecurityAuditError(c *gin.Context, decision *secu
 	if securityAuditStreamCommitted(c) {
 		errType := code
 		if decision.Legacy == nil || !decision.Legacy.Blocked {
-			errType = "api_error"
-			if decision.Kind == securityaudit.DecisionBlock {
-				errType = "permission_error"
-			}
+			errType = securityAuditBlockErrType(decision, status)
 		}
 		if h != nil {
 			h.handleStreamingAwareErrorWithCode(c, status, errType, code, msg, true)
@@ -109,10 +113,10 @@ func (h *GatewayHandler) openAISecurityAuditError(c *gin.Context, decision *secu
 		h.chatCompletionsErrorResponse(c, status, code, msg)
 		return
 	}
-	errType := "api_error"
-	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+	if status == http.StatusTooManyRequests && c != nil {
+		c.Header("Retry-After", "60")
 	}
+	errType := securityAuditBlockErrType(decision, status)
 	c.JSON(status, gin.H{"error": gin.H{
 		"type": errType, "code": code, "message": msg,
 	}})
@@ -128,7 +132,7 @@ func (h *GatewayHandler) responsesSecurityAuditError(c *gin.Context, decision *s
 	if securityAuditStreamCommitted(c) {
 		errType := code
 		if decision.Legacy == nil || !decision.Legacy.Blocked {
-			errType = "api_error"
+			errType = securityAuditBlockErrType(decision, status)
 		}
 		service.MarkOpsStreamError(c, errType, msg, status)
 		if !writeResponsesFailedSSE(c, errType, code, msg) {
@@ -140,8 +144,11 @@ func (h *GatewayHandler) responsesSecurityAuditError(c *gin.Context, decision *s
 		h.responsesErrorResponse(c, status, code, msg)
 		return
 	}
+	if status == http.StatusTooManyRequests && c != nil {
+		c.Header("Retry-After", "60")
+	}
 	c.JSON(status, gin.H{"error": gin.H{
-		"type": "api_error", "code": code, "message": msg,
+		"type": securityAuditBlockErrType(decision, status), "code": code, "message": msg,
 	}})
 }
 
@@ -155,10 +162,7 @@ func (h *GatewayHandler) anthropicSecurityAuditError(c *gin.Context, decision *s
 	if securityAuditStreamCommitted(c) {
 		errType := code
 		if decision.Legacy == nil || !decision.Legacy.Blocked {
-			errType = "api_error"
-			if decision.Kind == securityaudit.DecisionBlock {
-				errType = "permission_error"
-			}
+			errType = securityAuditBlockErrType(decision, status)
 		}
 		if h != nil {
 			h.handleStreamingAwareErrorWithCode(c, status, errType, code, msg, true)
@@ -171,10 +175,10 @@ func (h *GatewayHandler) anthropicSecurityAuditError(c *gin.Context, decision *s
 		h.errorResponse(c, status, code, msg)
 		return
 	}
-	errType := "api_error"
-	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+	if status == http.StatusTooManyRequests && c != nil {
+		c.Header("Retry-After", "60")
 	}
+	errType := securityAuditBlockErrType(decision, status)
 	c.JSON(status, gin.H{"type": "error", "error": gin.H{
 		"type": errType, "code": code, "message": msg,
 	}})
@@ -190,10 +194,7 @@ func (h *OpenAIGatewayHandler) anthropicSecurityAuditError(c *gin.Context, decis
 	if securityAuditStreamCommitted(c) {
 		errType := code
 		if decision.Legacy == nil || !decision.Legacy.Blocked {
-			errType = "api_error"
-			if decision.Kind == securityaudit.DecisionBlock {
-				errType = "permission_error"
-			}
+			errType = securityAuditBlockErrType(decision, status)
 		}
 		h.anthropicStreamingAwareError(c, status, errType, msg, true)
 		return
@@ -202,10 +203,10 @@ func (h *OpenAIGatewayHandler) anthropicSecurityAuditError(c *gin.Context, decis
 		h.anthropicErrorResponse(c, status, code, msg)
 		return
 	}
-	errType := "api_error"
-	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+	if status == http.StatusTooManyRequests && c != nil {
+		c.Header("Retry-After", "60")
 	}
+	errType := securityAuditBlockErrType(decision, status)
 	c.JSON(status, gin.H{"type": "error", "error": gin.H{
 		"type": errType, "code": code, "message": msg,
 	}})
@@ -240,10 +241,10 @@ func googleSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) 
 		googleErrorWithType(c, status, code, "", msg)
 		return
 	}
-	errType := "api_error"
-	if decision.Kind == securityaudit.DecisionBlock {
-		errType = "permission_error"
+	if status == http.StatusTooManyRequests && c != nil {
+		c.Header("Retry-After", "60")
 	}
+	errType := securityAuditBlockErrType(decision, status)
 	service.SetOpsLocalErrorType(c, errType, code)
 	googleStatus := googleapi.HTTPStatusToGoogleStatus(status)
 	if status == http.StatusServiceUnavailable {
@@ -276,9 +277,13 @@ func writeSecurityAuditWSError(ctx context.Context, conn *coderws.Conn, decision
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	wsErrType := "invalid_request_error"
+	if decision.HTTPStatus == http.StatusTooManyRequests {
+		wsErrType = "rate_limit_error"
+	}
 	payload, err := json.Marshal(gin.H{
 		"event_id": "evt_prompt_guard_rejected", "type": "error",
-		"error": gin.H{"type": "invalid_request_error", "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision)},
+		"error": gin.H{"type": wsErrType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision)},
 	})
 	if err != nil {
 		return
@@ -303,6 +308,9 @@ func securityAuditWSCloseStatus(decision *securityaudit.Decision) coderws.Status
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
 		return coderws.StatusPolicyViolation
+	}
+	if decision.HTTPStatus == http.StatusTooManyRequests {
+		return coderws.StatusTryAgainLater
 	}
 	if decision.Kind == securityaudit.DecisionBlock {
 		return coderws.StatusCode(4403)

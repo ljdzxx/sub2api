@@ -44,28 +44,44 @@ func isSecurityAuditWebSocketStage(stage string) bool {
 	}
 }
 
+func (h *GatewayHandler) SetDistillationAuditService(svc *service.DistillationAuditService) {
+	if h != nil {
+		h.distillationAuditService = svc
+	}
+}
+
+func (h *OpenAIGatewayHandler) SetDistillationAuditService(svc *service.DistillationAuditService) {
+	if h != nil {
+		h.distillationAuditService = svc
+	}
+}
+
 func (h *GatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
 	if h == nil {
 		return nil
 	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http")
+	return runSecurityAuditWithDistillation(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, h.distillationAuditService, apiKey, subject, protocol, model, body, "http")
 }
 
 func (h *OpenAIGatewayHandler) checkSecurityAudit(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte) *securityaudit.Decision {
 	if h == nil {
 		return nil
 	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, "http")
+	return runSecurityAuditWithDistillation(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, h.distillationAuditService, apiKey, subject, protocol, model, body, "http")
 }
 
 func (h *OpenAIGatewayHandler) checkSecurityAuditStage(c *gin.Context, reqLog *zap.Logger, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
 	if h == nil {
 		return nil
 	}
-	return runSecurityAudit(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, apiKey, subject, protocol, model, body, stage)
+	return runSecurityAuditWithDistillation(c, reqLog, h.securityAuditCoordinator, h.contentModerationService, h.distillationAuditService, apiKey, subject, protocol, model, body, stage)
 }
 
 func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
+	return runSecurityAuditWithDistillation(c, reqLog, coordinator, legacy, nil, apiKey, subject, protocol, model, body, stage)
+}
+
+func runSecurityAuditWithDistillation(c *gin.Context, reqLog *zap.Logger, coordinator *securityaudit.Coordinator, legacy *service.ContentModerationService, distillation *service.DistillationAuditService, apiKey *service.APIKey, subject middleware2.AuthSubject, protocol, model string, body []byte, stage string) *securityaudit.Decision {
 	if c == nil || c.Request == nil {
 		return nil
 	}
@@ -73,6 +89,37 @@ func runSecurityAudit(c *gin.Context, reqLog *zap.Logger, coordinator *securitya
 	if cacheCompletion {
 		if completed, exists := c.Get(securityAuditCompletedContextKey); exists && completed == true {
 			return nil
+		}
+	}
+
+	// Extract 3-layer sub-terminal fingerprint once per HTTP request / WS turn and enforce
+	// any active sub-fingerprint throttle or circuit-break before touching upstream pools.
+	fp := service.ExtractDistillationClientFingerprint(c, protocol, model, body)
+	if fp.Fingerprint != "" {
+		service.AttachDistillationFingerprintToGin(c, fp)
+		if distillation != nil {
+			userRole := ""
+			if apiKey != nil && apiKey.User != nil {
+				userRole = apiKey.User.Role
+			}
+			ingressDec := distillation.CheckIngressRequest(c.Request.Context(), subject.UserID, userRole, fp, !isSecurityAuditWebSocketStage(stage))
+			if !ingressDec.Allowed {
+				if reqLog != nil {
+					reqLog.Info("distillation_audit.ingress_rate_limited",
+						zap.Int64("user_id", subject.UserID),
+						zap.String("client_fingerprint", fp.Fingerprint),
+						zap.String("fingerprint_source", fp.Source),
+						zap.Int("status_code", ingressDec.StatusCode),
+					)
+				}
+				return &securityaudit.Decision{
+					Kind:           securityaudit.DecisionBlock,
+					HTTPStatus:     ingressDec.StatusCode,
+					ErrorCode:      ingressDec.ErrorCode,
+					ClientMessage:  ingressDec.Message,
+					AllowNextStage: false,
+				}
+			}
 		}
 	}
 	legacyInput := buildContentModerationInput(c, apiKey, subject, protocol, model, body)

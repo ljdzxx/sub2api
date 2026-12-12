@@ -37,26 +37,51 @@ func (r *distillationTestSettingRepo) Set(_ context.Context, key, value string) 
 
 type distillationTestRepo struct {
 	DistillationAuditRepository
-	mu              sync.Mutex
-	aggregates      []DistillationUserWindowAggregate
-	logs            []DistillationAuditLog
-	penalties       map[int64]*DistillationAuditPenalty
-	recentCooldown  bool
-	priorFlagCounts map[int64]int
+	mu                  sync.Mutex
+	buckets             []DistillationTrafficBucketDelta
+	aggregates          []DistillationUserWindowAggregate
+	logs                []DistillationAuditLog
+	penalties           map[int64]*DistillationAuditPenalty
+	fpPenalties         map[string]*DistillationFingerprintPenalty
+	users               []DistillationUserSummary
+	recentCooldown      bool
+	enforceRealCooldown bool
+	priorFlagCounts     map[int64]int
 }
 
 func newDistillationTestRepo() *distillationTestRepo {
 	return &distillationTestRepo{
 		penalties:       map[int64]*DistillationAuditPenalty{},
+		fpPenalties:     map[string]*DistillationFingerprintPenalty{},
 		priorFlagCounts: map[int64]int{},
 	}
 }
 
-func (r *distillationTestRepo) AggregateUserWindows(_ context.Context, _ DistillationWindowQueryParams) ([]DistillationUserWindowAggregate, error) {
+func fpPenaltyKey(userID int64, fp string) string {
+	return time.Duration(userID).String() + "|" + fp
+}
+
+func (r *distillationTestRepo) UpsertTrafficBuckets(_ context.Context, buckets []DistillationTrafficBucketDelta) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]DistillationUserWindowAggregate, len(r.aggregates))
-	copy(out, r.aggregates)
+	r.buckets = append(r.buckets, buckets...)
+	return nil
+}
+
+func (r *distillationTestRepo) AggregateUserWindows(_ context.Context, params DistillationWindowQueryParams) ([]DistillationUserWindowAggregate, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	allowSet := make(map[int64]struct{}, len(params.AllowlistUserIDs))
+	for _, id := range params.AllowlistUserIDs {
+		allowSet[id] = struct{}{}
+	}
+	out := make([]DistillationUserWindowAggregate, 0, len(r.aggregates))
+	for _, item := range r.aggregates {
+		if _, exempt := allowSet[item.UserID]; exempt {
+			continue
+		}
+		out = append(out, item)
+	}
 	return out, nil
 }
 
@@ -80,16 +105,120 @@ func (r *distillationTestRepo) ListLogs(_ context.Context, _ DistillationAuditLo
 	return out, &pagination.PaginationResult{Total: int64(len(out)), Page: 1, PageSize: 20}, nil
 }
 
-func (r *distillationTestRepo) HasRecentFlaggedByUserSince(_ context.Context, _ int64, _ time.Time) (bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.recentCooldown, nil
+func isEnforceLogAction(action string) bool {
+	switch action {
+	case DistillationAuditActionFPThrottle,
+		DistillationAuditActionFPCircuitBreak,
+		DistillationAuditActionThrottle,
+		DistillationAuditActionDisableKey,
+		DistillationAuditActionBanUser:
+		return true
+	default:
+		return false
+	}
 }
 
-func (r *distillationTestRepo) CountFlaggedByUserSince(_ context.Context, userID int64, _ time.Time) (int, error) {
+func (r *distillationTestRepo) HasRecentFlaggedByUserSince(_ context.Context, userID int64, since time.Time, enforceOnly bool) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.priorFlagCounts[userID], nil
+	if r.recentCooldown {
+		return true, nil
+	}
+	if !r.enforceRealCooldown {
+		return false, nil
+	}
+	for _, l := range r.logs {
+		if l.UserID == nil || *l.UserID != userID || !l.Flagged || l.CreatedAt.Before(since) {
+			continue
+		}
+		if enforceOnly && !isEnforceLogAction(l.Action) {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func (r *distillationTestRepo) CountFlaggedByUserSince(_ context.Context, userID int64, since time.Time, enforceOnly bool) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, l := range r.logs {
+		if l.UserID == nil || *l.UserID != userID || !l.Flagged || l.CreatedAt.Before(since) {
+			continue
+		}
+		if enforceOnly {
+			if isEnforceLogAction(l.Action) {
+				count++
+			}
+			continue
+		}
+		if l.Action != DistillationAuditActionAllowlistSkip {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (r *distillationTestRepo) HasRecentFlaggedFingerprintSince(_ context.Context, userID int64, fingerprint string, since time.Time, enforceOnly bool) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.recentCooldown {
+		return true, nil
+	}
+	if !r.enforceRealCooldown {
+		return false, nil
+	}
+	for _, l := range r.logs {
+		if l.UserID == nil || *l.UserID != userID || l.ClientFingerprint != fingerprint || !l.Flagged || l.CreatedAt.Before(since) {
+			continue
+		}
+		if enforceOnly && !isEnforceLogAction(l.Action) {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func (r *distillationTestRepo) CountFlaggedFingerprintByUserSince(_ context.Context, userID int64, fingerprint string, since time.Time, enforceOnly bool) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, l := range r.logs {
+		if l.UserID == nil || *l.UserID != userID || l.ClientFingerprint != fingerprint || !l.Flagged || l.CreatedAt.Before(since) {
+			continue
+		}
+		if enforceOnly {
+			if isEnforceLogAction(l.Action) {
+				count++
+			}
+			continue
+		}
+		if l.Action != DistillationAuditActionAllowlistSkip {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (r *distillationTestRepo) CountDistinctFlaggedFingerprintsByUserSince(_ context.Context, userID int64, currentFingerprint string, since time.Time) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	seen := map[string]struct{}{}
+	if currentFingerprint != "" {
+		seen[currentFingerprint] = struct{}{}
+	}
+	for _, l := range r.logs {
+		if l.UserID == nil || *l.UserID != userID || !l.Flagged || l.CreatedAt.Before(since) {
+			continue
+		}
+		if !isEnforceLogAction(l.Action) || l.ClientFingerprint == "" {
+			continue
+		}
+		seen[l.ClientFingerprint] = struct{}{}
+	}
+	return len(seen), nil
 }
 
 func (r *distillationTestRepo) GetPenaltyByUserID(_ context.Context, userID int64) (*DistillationAuditPenalty, error) {
@@ -142,6 +271,87 @@ func (r *distillationTestRepo) ListExpiredThrottlePenalties(_ context.Context, n
 	return out, nil
 }
 
+func (r *distillationTestRepo) UpsertFingerprintPenalty(_ context.Context, penalty *DistillationFingerprintPenalty) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clone := *penalty
+	r.fpPenalties[fpPenaltyKey(penalty.UserID, penalty.ClientFingerprint)] = &clone
+	return nil
+}
+
+func (r *distillationTestRepo) DeleteFingerprintPenalty(_ context.Context, userID int64, fingerprint string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.fpPenalties, fpPenaltyKey(userID, fingerprint))
+	return nil
+}
+
+func (r *distillationTestRepo) DeleteFingerprintPenaltiesByUser(_ context.Context, userID int64) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	deleted := 0
+	for k, p := range r.fpPenalties {
+		if p.UserID == userID {
+			delete(r.fpPenalties, k)
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+func (r *distillationTestRepo) ListActiveFingerprintPenalties(_ context.Context, now time.Time, _ int) ([]DistillationFingerprintPenalty, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]DistillationFingerprintPenalty, 0, len(r.fpPenalties))
+	for _, p := range r.fpPenalties {
+		if p.ExpiresAt.After(now) {
+			out = append(out, *p)
+		}
+	}
+	return out, nil
+}
+
+func (r *distillationTestRepo) DeleteExpiredFingerprintPenalties(_ context.Context, now time.Time) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var deleted int64
+	for k, p := range r.fpPenalties {
+		if !p.ExpiresAt.After(now) {
+			delete(r.fpPenalties, k)
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+func (r *distillationTestRepo) ListExcludedAccountsByIDs(_ context.Context, _ []int64) ([]ContentModerationExcludedAccount, error) {
+	return []ContentModerationExcludedAccount{}, nil
+}
+
+func (r *distillationTestRepo) SearchUsers(_ context.Context, _ string, _ int) ([]DistillationUserSummary, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]DistillationUserSummary, len(r.users))
+	copy(out, r.users)
+	return out, nil
+}
+
+func (r *distillationTestRepo) ListUsersByIDs(_ context.Context, ids []int64) ([]DistillationUserSummary, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	byID := make(map[int64]DistillationUserSummary, len(r.users))
+	for _, u := range r.users {
+		byID[u.ID] = u
+	}
+	out := make([]DistillationUserSummary, 0, len(ids))
+	for _, id := range ids {
+		if u, ok := byID[id]; ok {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
 type distillationTestUserRepo struct {
 	UserRepository
 	mu    sync.Mutex
@@ -178,6 +388,24 @@ func (r *distillationTestUserRepo) Update(_ context.Context, user *User, fields 
 	return nil
 }
 
+func (r *distillationTestUserRepo) GetRPMLimitSafe(id int64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.users[id].RPMLimit
+}
+
+func (r *distillationTestUserRepo) GetConcurrencySafe(id int64) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.users[id].Concurrency
+}
+
+func (r *distillationTestUserRepo) GetUserStatusSafe(id int64) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.users[id].Status
+}
+
 type distillationTestAPIKeyRepo struct {
 	APIKeyRepository
 	mu   sync.Mutex
@@ -206,6 +434,12 @@ func (r *distillationTestAPIKeyRepo) Update(_ context.Context, key *APIKey, fiel
 		existing.Status = key.Status
 	}
 	return nil
+}
+
+func (r *distillationTestAPIKeyRepo) GetKeyStatusSafe(id int64) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.keys[id].Status
 }
 
 type distillationTestInvalidator struct {
@@ -451,4 +685,161 @@ func TestDistillationAuditService_ThrottleAutoExpirationAndAllowlist(t *testing.
 	require.Len(t, scanRes.FlaggedRecords, 1)
 	require.Equal(t, DistillationAuditActionAllowlistSkip, scanRes.FlaggedRecords[0].Action)
 	require.Equal(t, 10, userRepo.users[88].Concurrency)
+}
+
+func TestDistillationAuditService_PeriodicAutoScanAndPostHitEscalation(t *testing.T) {
+	ctx := context.Background()
+	settingRepo := &distillationTestSettingRepo{values: map[string]string{
+		SettingKeyRiskControlEnabled: "true",
+	}}
+	auditRepo := newDistillationTestRepo()
+	auditRepo.enforceRealCooldown = true
+
+	userRepo := &distillationTestUserRepo{
+		users: map[int64]*User{
+			99: {ID: 99, Email: "auto-distiller@example.com", Role: RoleUser, Status: StatusActive, RPMLimit: 0, Concurrency: 10},
+		},
+	}
+	key1 := int64(901)
+	key2 := int64(902)
+	keyRepo := &distillationTestAPIKeyRepo{
+		keys: map[int64]*APIKey{
+			key1: {ID: key1, UserID: 99, Name: "runner-key-1", Status: StatusAPIKeyActive},
+			key2: {ID: key2, UserID: 99, Name: "runner-key-2", Status: StatusAPIKeyActive},
+		},
+	}
+	invalidator := &distillationTestInvalidator{}
+
+	svc := NewDistillationAuditService(settingRepo, auditRepo, nil, userRepo, keyRepo, invalidator, nil)
+	svc.startupDelay = 50 * time.Millisecond
+	svc.throttleCheckInterval = 40 * time.Millisecond
+	svc.Start()
+	defer svc.Stop()
+
+	// Default config has Mode = observe (safe Shadow Mode) and Enabled = false.
+	initCfg, err := svc.GetConfig(ctx)
+	require.NoError(t, err)
+	require.False(t, initCfg.Enabled)
+	require.Equal(t, DistillationAuditModeObserve, initCfg.Mode)
+
+	auditRepo.mu.Lock()
+	auditRepo.aggregates = []DistillationUserWindowAggregate{
+		{
+			UserID:            99,
+			UserEmail:         "auto-distiller@example.com",
+			UserStatus:        StatusActive,
+			RequestCount:      120,
+			ActiveMinutes:     28,
+			InputTokens:       420000,
+			CacheReadTokens:   0,
+			OutputTokens:      140000,
+			SyncRequests:      116,
+			NoSessionRequests: 120,
+			ScriptUARequests:  120,
+			AvgOutputTokens:   1166,
+			TopAPIKeyID:       &key1,
+			TopAPIKeyName:     "runner-key-1",
+			TopModel:          "claude-sonnet-4-6",
+			TopEndpoint:       "/v1/messages",
+			TopUserAgent:      "python-httpx/0.27.0",
+		},
+	}
+	auditRepo.mu.Unlock()
+
+	// Pre-populate an observe-only log: switching/enabling enforce mode must NOT be blocked by observe cooldown nor count observe as an enforcement strike.
+	uid99 := int64(99)
+	require.NoError(t, auditRepo.CreateLog(ctx, &DistillationAuditLog{
+		UserID:  &uid99,
+		Mode:    DistillationAuditModeObserve,
+		Action:  DistillationAuditActionObserve,
+		Flagged: true,
+	}))
+
+	// Enabling scheduled auto-scan in enforce mode triggers an immediate background auto-scan and applies Tier 1 Dynamic Throttle (RPM=10, Concurrency=1).
+	enabled := true
+	enforceMode := DistillationAuditModeEnforce
+	minReq := 60
+	throttleRPM := 10
+	throttleConc := 1
+	_, err = svc.UpdateConfig(ctx, UpdateDistillationAuditConfigInput{
+		Enabled:             &enabled,
+		Mode:                &enforceMode,
+		MinRequests:         &minReq,
+		ThrottleRPM:         &throttleRPM,
+		ThrottleConcurrency: &throttleConc,
+	})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		st, sErr := svc.GetStatus(ctx)
+		return sErr == nil && st.AutoScans >= 1 && st.TotalThrottled == 1
+	}, 2*time.Second, 20*time.Millisecond, "background scheduler must run automatic scan and Tier-1 throttle upon enable")
+
+	st1, err := svc.GetStatus(ctx)
+	require.NoError(t, err)
+	require.True(t, st1.SchedulerActive)
+	require.NotNil(t, st1.NextScanAt)
+	require.Equal(t, "auto", st1.LastScanSource)
+	require.Equal(t, 10, userRepo.GetRPMLimitSafe(99))
+	require.Equal(t, 1, userRepo.GetConcurrencySafe(99))
+	require.Equal(t, StatusAPIKeyActive, keyRepo.GetKeyStatusSafe(key1))
+
+	// Backdate Strike 1 log beyond cooldown (16m ago). Verify strict WYSIWYG MinRequests:
+	// if post-hit new requests (24) are below configured MinRequests (60), user is NOT escalated.
+	auditRepo.mu.Lock()
+	for i := range auditRepo.logs {
+		auditRepo.logs[i].CreatedAt = time.Now().UTC().Add(-16 * time.Minute)
+	}
+	auditRepo.aggregates = []DistillationUserWindowAggregate{
+		{
+			UserID:               99,
+			EffectiveWindowStart: time.Now().UTC().Add(-15 * time.Minute),
+			UserEmail:            "auto-distiller@example.com",
+			UserStatus:           StatusActive,
+			RequestCount:         24, // below configured min_requests=60 -> must not flag
+			ActiveMinutes:        14,
+			InputTokens:          90000,
+			CacheReadTokens:      0,
+			OutputTokens:         30000,
+			SyncRequests:         24,
+			NoSessionRequests:    24,
+			ScriptUARequests:     24,
+			AvgOutputTokens:      1250,
+			TopAPIKeyID:          &key1,
+			TopAPIKeyName:        "runner-key-1",
+		},
+	}
+	auditRepo.mu.Unlock()
+
+	svc.runPeriodicTick()
+	require.Equal(t, StatusAPIKeyActive, keyRepo.GetKeyStatusSafe(key1), "requests below configured min_requests must not escalate")
+
+	// Once post-hit new requests reach configured MinRequests (65 >= 60), periodic tick escalates to Tier 2 (Disable triggering API key #901).
+	auditRepo.mu.Lock()
+	auditRepo.aggregates[0].RequestCount = 65
+	auditRepo.aggregates[0].InputTokens = 210000
+	auditRepo.aggregates[0].OutputTokens = 80000
+	auditRepo.aggregates[0].SyncRequests = 63
+	auditRepo.aggregates[0].NoSessionRequests = 65
+	auditRepo.aggregates[0].ScriptUARequests = 65
+	auditRepo.mu.Unlock()
+
+	svc.runPeriodicTick()
+	require.Equal(t, StatusAPIKeyDisabled, keyRepo.GetKeyStatusSafe(key1))
+	require.Equal(t, StatusActive, userRepo.GetUserStatusSafe(99))
+
+	// Backdate logs again and simulate attacker rotating to Key #902 and continuing batch distillation -> automatic Tier 3 Ban!
+	auditRepo.mu.Lock()
+	for i := range auditRepo.logs {
+		auditRepo.logs[i].CreatedAt = time.Now().UTC().Add(-16 * time.Minute)
+	}
+	auditRepo.aggregates[0].TopAPIKeyID = &key2
+	auditRepo.aggregates[0].TopAPIKeyName = "runner-key-2"
+	auditRepo.mu.Unlock()
+
+	svc.runPeriodicTick()
+	require.Equal(t, StatusDisabled, userRepo.GetUserStatusSafe(99))
+	stFinal, err := svc.GetStatus(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, stFinal.TotalBanned)
 }

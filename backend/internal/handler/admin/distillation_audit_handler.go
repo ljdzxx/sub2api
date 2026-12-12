@@ -112,12 +112,35 @@ func (h *DistillationAuditHandler) RestoreUser(c *gin.Context) {
 		response.BadRequest(c, "Invalid user_id")
 		return
 	}
-	result, err := h.service.RestoreUser(c.Request.Context(), userID)
+	fingerprint := strings.TrimSpace(c.Query("fingerprint"))
+	result, err := h.service.RestoreUserFingerprint(c.Request.Context(), userID, fingerprint)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 	response.Success(c, result)
+}
+
+func (h *DistillationAuditHandler) SearchUsers(c *gin.Context) {
+	limit := 20
+	if rawLimit := strings.TrimSpace(c.Query("limit")); rawLimit != "" {
+		parsedLimit, err := strconv.Atoi(rawLimit)
+		if err != nil || parsedLimit <= 0 {
+			response.BadRequest(c, "Invalid limit")
+			return
+		}
+		limit = parsedLimit
+	}
+	search := strings.TrimSpace(c.Query("search"))
+	if search == "" {
+		search = strings.TrimSpace(c.Query("q"))
+	}
+	items, err := h.service.SearchUsers(c.Request.Context(), search, limit)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, items)
 }
 
 func (h *DistillationAuditHandler) SearchAccounts(c *gin.Context) {

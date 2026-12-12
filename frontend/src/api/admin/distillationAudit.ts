@@ -10,10 +10,33 @@ export type DistillationAuditAction =
   | 'none'
   | 'observe'
   | 'allowlist_skip'
+  | 'fp_throttle'
+  | 'fp_circuit_break'
   | 'throttle'
   | 'disable_key'
   | 'ban_user'
 export type DistillationRiskLevel = 'low' | 'medium' | 'high' | 'critical'
+export type DistillationFingerprintSource =
+  | 'explicit_user'
+  | 'template'
+  | 'multi_turn'
+  | 'stateless_bucket'
+  | 'fp_rotation'
+  | 'legacy'
+  | string
+
+export interface DistillationUserSummary {
+  id: number
+  email: string
+  username?: string
+  status: string
+  role?: string
+}
+
+export interface SearchDistillationUsersParams {
+  search?: string
+  limit?: number
+}
 
 export interface DistillationFeatureThresholds {
   low_cache_hit_enabled: boolean
@@ -51,6 +74,10 @@ export interface DistillationAuditConfig {
   group_ids: number[]
   excluded_account_ids: number[]
   excluded_accounts: ContentModerationExcludedAccount[]
+  allowlist_user_ids?: number[]
+  allowlist_users?: DistillationUserSummary[]
+  relay_user_ids?: number[]
+  relay_users?: DistillationUserSummary[]
   model_filter: ContentModerationModelFilter
   features: DistillationFeatureThresholds
   strike_window_hours: number
@@ -58,6 +85,9 @@ export interface DistillationAuditConfig {
   throttle_rpm: number
   throttle_concurrency: number
   throttle_duration_minutes: number
+  circuit_break_enabled?: boolean
+  circuit_break_strike_threshold?: number
+  circuit_break_duration_minutes?: number
   disable_key_enabled: boolean
   disable_key_strike_threshold: number
   auto_ban_enabled: boolean
@@ -80,6 +110,8 @@ export interface UpdateDistillationAuditConfig {
   all_groups?: boolean
   group_ids?: number[]
   excluded_account_ids?: number[]
+  allowlist_user_ids?: number[]
+  relay_user_ids?: number[]
   model_filter?: ContentModerationModelFilter
   features?: DistillationFeatureThresholds
   strike_window_hours?: number
@@ -87,6 +119,9 @@ export interface UpdateDistillationAuditConfig {
   throttle_rpm?: number
   throttle_concurrency?: number
   throttle_duration_minutes?: number
+  circuit_break_enabled?: boolean
+  circuit_break_strike_threshold?: number
+  circuit_break_duration_minutes?: number
   disable_key_enabled?: boolean
   disable_key_strike_threshold?: number
   auto_ban_enabled?: boolean
@@ -137,6 +172,9 @@ export interface DistillationAuditLog {
   user_id?: number | null
   user_email: string
   user_status?: string
+  client_fingerprint?: string
+  fingerprint_source?: DistillationFingerprintSource
+  is_relay_user?: boolean
   penalty_level?: number
   api_key_id?: number | null
   api_key_name: string
@@ -184,27 +222,58 @@ export interface DistillationAuditPenalty {
   updated_at: string
 }
 
+export interface DistillationFingerprintPenalty {
+  user_id: number
+  user_email: string
+  user_status: string
+  client_fingerprint: string
+  fingerprint_source: DistillationFingerprintSource
+  is_relay_user: boolean
+  level: number
+  applied_rpm_limit?: number | null
+  applied_concurrency?: number | null
+  strike_count: number
+  sample_api_key_id?: number | null
+  sample_api_key_name?: string
+  sample_model?: string
+  sample_user_agent?: string
+  throttled_at: string
+  expires_at: string
+  last_log_id?: number | null
+  created_at: string
+  updated_at: string
+}
+
 export interface DistillationAuditRuntimeStatus {
   enabled: boolean
   risk_control_enabled: boolean
+  scheduler_active?: boolean
   mode: DistillationAuditMode
   window_minutes: number
   scan_interval_minutes: number
   scanning: boolean
+  next_scan_at?: string
   total_scans: number
+  auto_scans?: number
+  manual_scans?: number
   total_evaluated_users: number
   total_hits: number
   total_throttled: number
+  total_circuit_broken?: number
   total_keys_disabled: number
   total_banned: number
   total_restored: number
   scan_errors: number
   last_scan_at?: string
+  last_scan_source?: string
   last_scan_duration_ms: number
   last_scan_candidates: number
   last_scan_hits: number
   last_scan_error?: string
   active_penalties: DistillationAuditPenalty[]
+  active_fingerprint_penalties?: DistillationFingerprintPenalty[]
+  active_fp_throttled_count?: number
+  active_fp_circuit_broken_count?: number
   active_throttled_count: number
   active_key_disabled_count: number
   active_banned_count: number
@@ -219,6 +288,7 @@ export interface DistillationAuditScanResult {
   candidates: number
   hits: number
   throttled: number
+  circuit_broken?: number
   keys_disabled: number
   banned: number
   duration_ms: number
@@ -227,9 +297,11 @@ export interface DistillationAuditScanResult {
 
 export interface DistillationAuditRestoreUserResponse {
   user_id: number
+  client_fingerprint?: string
   status: string
   restored_limits: boolean
   restored_api_key_ids: number[]
+  restored_fingerprints?: number
 }
 
 export interface ListDistillationAuditLogsParams {
@@ -298,7 +370,31 @@ export async function runScan(): Promise<DistillationAuditScanResult> {
   return data
 }
 
-export async function restoreUser(userID: number): Promise<DistillationAuditRestoreUserResponse> {
+export async function searchUsers(
+  params: SearchDistillationUsersParams = {}
+): Promise<DistillationUserSummary[]> {
+  const query: Record<string, string | number> = {}
+  if (params.search) query.search = params.search
+  if (params.limit !== undefined) query.limit = params.limit
+  const { data } = await apiClient.get<DistillationUserSummary[]>(
+    '/admin/distillation-audit/users/search',
+    { params: query }
+  )
+  return data
+}
+
+export async function restoreUser(
+  userID: number,
+  fingerprint?: string
+): Promise<DistillationAuditRestoreUserResponse> {
+  if (fingerprint) {
+    const { data } = await apiClient.post<DistillationAuditRestoreUserResponse>(
+      `/admin/distillation-audit/users/${userID}/restore`,
+      undefined,
+      { params: { fingerprint } }
+    )
+    return data
+  }
   const { data } = await apiClient.post<DistillationAuditRestoreUserResponse>(
     `/admin/distillation-audit/users/${userID}/restore`
   )
@@ -309,6 +405,7 @@ export const distillationAuditAPI = {
   getConfig,
   updateConfig,
   searchAccounts,
+  searchUsers,
   getStatus,
   listLogs,
   runScan,

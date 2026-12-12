@@ -34,18 +34,22 @@ const (
 	defaultDistillationScoreThreshold            = 60.0
 	defaultDistillationMinMatchedFeatures        = 2
 	defaultDistillationStrikeWindowHours         = 24
-	defaultDistillationThrottleRPM               = 10
-	defaultDistillationThrottleConcurrency       = 1
-	defaultDistillationThrottleDurationMinutes   = 60
-	defaultDistillationDisableKeyStrikeThreshold = 2
-	defaultDistillationBanStrikeThreshold        = 3
+	defaultDistillationThrottleRPM                 = 10
+	defaultDistillationThrottleConcurrency         = 1
+	defaultDistillationThrottleDurationMinutes     = 60
+	defaultDistillationCircuitBreakStrikeThreshold = 2
+	defaultDistillationCircuitBreakDurationMinutes = 120
+	defaultDistillationDisableKeyStrikeThreshold   = 2
+	defaultDistillationBanStrikeThreshold          = 3
 	defaultDistillationHitRetentionDays          = 90
 	defaultDistillationNonHitRetentionDays       = 3
 	maxDistillationNonHitRetentionDays           = 30
 
-	distillationCleanupInterval = 6 * time.Hour
-	distillationScanLeaderKey   = "risk:distillation_audit:leader"
-	distillationScanLeaderTTL   = 2 * time.Minute
+	distillationCleanupInterval       = 6 * time.Hour
+	defaultDistillationStartupDelay   = 10 * time.Second
+	defaultDistillationExpiryInterval = 30 * time.Second
+	distillationScanLeaderKey         = "risk:distillation_audit:leader"
+	distillationScanLeaderTTL         = 2 * time.Minute
 )
 
 func DefaultDistillationScriptUAKeywords() []string {
@@ -90,32 +94,37 @@ func DefaultDistillationFeatureThresholds() DistillationFeatureThresholds {
 
 func defaultDistillationAuditConfig() DistillationAuditConfig {
 	return DistillationAuditConfig{
-		Enabled:                   false,
-		Mode:                      DistillationAuditModeObserve,
-		WindowMinutes:             defaultDistillationWindowMinutes,
-		ScanIntervalMinutes:       defaultDistillationScanIntervalMinutes,
-		CooldownMinutes:           defaultDistillationCooldownMinutes,
-		MinRequests:               defaultDistillationMinRequests,
-		ScoreThreshold:            defaultDistillationScoreThreshold,
-		MinMatchedFeatures:        defaultDistillationMinMatchedFeatures,
-		RecordNonHits:             false,
-		AllGroups:                 true,
-		GroupIDs:                  []int64{},
-		ExcludedAccountIDs:        []int64{},
-		ModelFilter:               ContentModerationModelFilter{Type: ContentModerationModelFilterAll, Models: []string{}},
-		Features:                  DefaultDistillationFeatureThresholds(),
-		StrikeWindowHours:         defaultDistillationStrikeWindowHours,
-		AutoThrottleEnabled:       true,
-		ThrottleRPM:               defaultDistillationThrottleRPM,
-		ThrottleConcurrency:       defaultDistillationThrottleConcurrency,
-		ThrottleDurationMinutes:   defaultDistillationThrottleDurationMinutes,
-		DisableKeyEnabled:         true,
-		DisableKeyStrikeThreshold: defaultDistillationDisableKeyStrikeThreshold,
-		AutoBanEnabled:            true,
-		BanStrikeThreshold:        defaultDistillationBanStrikeThreshold,
-		EmailOnHit:                false,
-		HitRetentionDays:          defaultDistillationHitRetentionDays,
-		NonHitRetentionDays:       defaultDistillationNonHitRetentionDays,
+		Enabled:                     false,
+		Mode:                        DistillationAuditModeObserve,
+		WindowMinutes:               defaultDistillationWindowMinutes,
+		ScanIntervalMinutes:         defaultDistillationScanIntervalMinutes,
+		CooldownMinutes:             defaultDistillationCooldownMinutes,
+		MinRequests:                 defaultDistillationMinRequests,
+		ScoreThreshold:              defaultDistillationScoreThreshold,
+		MinMatchedFeatures:          defaultDistillationMinMatchedFeatures,
+		RecordNonHits:               false,
+		AllGroups:                   true,
+		GroupIDs:                    []int64{},
+		ExcludedAccountIDs:          []int64{},
+		AllowlistUserIDs:            []int64{},
+		RelayUserIDs:                []int64{},
+		ModelFilter:                 ContentModerationModelFilter{Type: ContentModerationModelFilterAll, Models: []string{}},
+		Features:                    DefaultDistillationFeatureThresholds(),
+		StrikeWindowHours:           defaultDistillationStrikeWindowHours,
+		AutoThrottleEnabled:         true,
+		ThrottleRPM:                 defaultDistillationThrottleRPM,
+		ThrottleConcurrency:         defaultDistillationThrottleConcurrency,
+		ThrottleDurationMinutes:     defaultDistillationThrottleDurationMinutes,
+		CircuitBreakEnabled:         true,
+		CircuitBreakStrikeThreshold: defaultDistillationCircuitBreakStrikeThreshold,
+		CircuitBreakDurationMinutes: defaultDistillationCircuitBreakDurationMinutes,
+		DisableKeyEnabled:           true,
+		DisableKeyStrikeThreshold:   defaultDistillationDisableKeyStrikeThreshold,
+		AutoBanEnabled:              true,
+		BanStrikeThreshold:          defaultDistillationBanStrikeThreshold,
+		EmailOnHit:                  false,
+		HitRetentionDays:            defaultDistillationHitRetentionDays,
+		NonHitRetentionDays:         defaultDistillationNonHitRetentionDays,
 	}
 }
 
@@ -138,18 +147,35 @@ type DistillationAuditService struct {
 	authCacheInvalidator APIKeyAuthCacheInvalidator
 	emailService         *EmailService
 	leaderLock           LeaderLockCache
+	fpRateCache          DistillationFingerprintRateCache
 	db                   *sql.DB
 	instanceID           string
 
 	configMu sync.Mutex
 	scanMu   sync.Mutex
 
-	scanning atomic.Bool
+	runtimePolicy atomic.Pointer[distillationRuntimePolicy]
+
+	trafficMu            sync.Mutex
+	trafficBuffer        map[distillationTrafficBucketKey]*DistillationTrafficBucketDelta
+	trafficFlushInterval time.Duration
+
+	fpRateMu        sync.Mutex
+	localFPRPM      map[distillationFPKey]localFPRPMWindow
+	localFPInflight map[distillationFPKey]int
+
+	scanning             atomic.Bool
+	loopStarted          atomic.Bool
+	immediateScanPending atomic.Bool
+	nextScanUnixNano     atomic.Int64
 
 	totalScans          atomic.Int64
+	autoScans           atomic.Int64
+	manualScans         atomic.Int64
 	totalEvaluatedUsers atomic.Int64
 	totalHits           atomic.Int64
 	totalThrottled      atomic.Int64
+	totalCircuitBroken  atomic.Int64
 	totalKeysDisabled   atomic.Int64
 	totalBanned         atomic.Int64
 	totalRestored       atomic.Int64
@@ -157,14 +183,18 @@ type DistillationAuditService struct {
 
 	lastScanMu         sync.RWMutex
 	lastScanAt         time.Time
+	lastScanSource     string
 	lastScanDurationMS int64
 	lastScanCandidates int
 	lastScanHits       int
 	lastScanError      string
 
-	lastCleanupAt      atomic.Int64
-	lastCleanupHit     atomic.Int64
-	lastCleanupNonHit  atomic.Int64
+	lastCleanupAt     atomic.Int64
+	lastCleanupHit    atomic.Int64
+	lastCleanupNonHit atomic.Int64
+
+	startupDelay          time.Duration
+	throttleCheckInterval time.Duration
 
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -183,16 +213,19 @@ func NewDistillationAuditService(
 	emailService *EmailService,
 ) *DistillationAuditService {
 	return &DistillationAuditService{
-		settingRepo:          settingRepo,
-		repo:                 repo,
-		groupRepo:            groupRepo,
-		userRepo:             userRepo,
-		apiKeyRepo:           apiKeyRepo,
-		authCacheInvalidator: authCacheInvalidator,
-		emailService:         emailService,
-		instanceID:           uuid.NewString(),
-		stopCh:               make(chan struct{}),
-		wakeCh:               make(chan struct{}, 1),
+		settingRepo:           settingRepo,
+		repo:                  repo,
+		groupRepo:             groupRepo,
+		userRepo:              userRepo,
+		apiKeyRepo:            apiKeyRepo,
+		authCacheInvalidator:  authCacheInvalidator,
+		emailService:          emailService,
+		instanceID:            uuid.NewString(),
+		startupDelay:          defaultDistillationStartupDelay,
+		throttleCheckInterval: defaultDistillationExpiryInterval,
+		trafficFlushInterval:  defaultDistillationTrafficFlushInterval,
+		stopCh:                make(chan struct{}),
+		wakeCh:                make(chan struct{}, 1),
 	}
 }
 
@@ -209,10 +242,25 @@ func (s *DistillationAuditService) Start() {
 		return
 	}
 	s.startOnce.Do(func() {
-		s.wg.Add(2)
+		initCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		s.refreshRuntimePolicy(initCtx)
+		cancel()
+		SetActiveDistillationTrafficRecorder(s)
+
+		s.loopStarted.Store(true)
+		s.wg.Add(4)
 		go func() {
 			defer s.wg.Done()
+			defer s.loopStarted.Store(false)
 			s.scanLoop()
+		}()
+		go func() {
+			defer s.wg.Done()
+			s.throttleExpiryLoop()
+		}()
+		go func() {
+			defer s.wg.Done()
+			s.trafficFlushLoop()
 		}()
 		go func() {
 			defer s.wg.Done()
@@ -231,29 +279,138 @@ func (s *DistillationAuditService) Stop() {
 		}
 	})
 	s.wg.Wait()
+	activeDistillationTrafficRecorder.CompareAndSwap(s, nil)
 }
 
 func (s *DistillationAuditService) scanLoop() {
-	timer := time.NewTimer(15 * time.Second)
+	initialDelay := s.startupDelay
+	if initialDelay <= 0 {
+		initialDelay = defaultDistillationStartupDelay
+	}
+	s.refreshScheduledNextScan(initialDelay)
+	timer := time.NewTimer(initialDelay)
+	defer timer.Stop()
+
+	stopAndDrainTimer := func() {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+	}
+
+	for {
+		select {
+		case <-s.stopCh:
+			s.nextScanUnixNano.Store(0)
+			return
+		case <-s.wakeCh:
+			stopAndDrainTimer()
+			if s.immediateScanPending.Swap(false) {
+				s.runPeriodicTick()
+				interval := s.nextScanInterval()
+				s.refreshScheduledNextScan(interval)
+				timer.Reset(interval)
+				continue
+			}
+			waitDur, shouldRunNow := s.computeWakeWaitDuration()
+			if shouldRunNow {
+				s.runPeriodicTick()
+				interval := s.nextScanInterval()
+				s.refreshScheduledNextScan(interval)
+				timer.Reset(interval)
+			} else {
+				timer.Reset(waitDur)
+			}
+		case <-timer.C:
+			s.immediateScanPending.Store(false)
+			s.runPeriodicTick()
+			interval := s.nextScanInterval()
+			s.refreshScheduledNextScan(interval)
+			timer.Reset(interval)
+		}
+	}
+}
+
+func (s *DistillationAuditService) throttleExpiryLoop() {
+	interval := s.throttleCheckInterval
+	if interval <= 0 {
+		interval = defaultDistillationExpiryInterval
+	}
+	timer := time.NewTimer(interval)
 	defer timer.Stop()
 
 	for {
 		select {
 		case <-s.stopCh:
 			return
-		case <-s.wakeCh:
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			timer.Reset(s.nextScanInterval())
 		case <-timer.C:
-			s.runPeriodicTick()
-			timer.Reset(s.nextScanInterval())
+			s.runThrottleExpiryOnce()
+			timer.Reset(interval)
 		}
 	}
+}
+
+func (s *DistillationAuditService) runThrottleExpiryOnce() {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	release, acquired := tryAcquireSingletonLeaderLock(
+		ctx, s.leaderLock, s.db, distillationScanLeaderKey+":expiry", s.instanceID, 30*time.Second,
+	)
+	if acquired {
+		s.expireDueThrottles(ctx)
+		release()
+	}
+	s.refreshRuntimePolicy(ctx)
+}
+
+func (s *DistillationAuditService) isAutoScanActiveSnapshot() (*DistillationAuditConfig, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if !s.isRiskControlEnabled(ctx) {
+		return nil, false
+	}
+	cfg, err := s.loadStoredConfig(ctx)
+	if err != nil || cfg == nil || !cfg.Enabled || cfg.Mode == DistillationAuditModeOff {
+		return cfg, false
+	}
+	return cfg, true
+}
+
+func (s *DistillationAuditService) refreshScheduledNextScan(delay time.Duration) {
+	if _, active := s.isAutoScanActiveSnapshot(); !active {
+		s.nextScanUnixNano.Store(0)
+		return
+	}
+	s.nextScanUnixNano.Store(time.Now().Add(delay).UnixNano())
+}
+
+func (s *DistillationAuditService) computeWakeWaitDuration() (time.Duration, bool) {
+	cfg, active := s.isAutoScanActiveSnapshot()
+	interval := time.Duration(defaultDistillationScanIntervalMinutes) * time.Minute
+	if cfg != nil && cfg.ScanIntervalMinutes > 0 {
+		interval = time.Duration(cfg.ScanIntervalMinutes) * time.Minute
+	}
+	if !active {
+		s.nextScanUnixNano.Store(0)
+		return interval, false
+	}
+	s.lastScanMu.RLock()
+	lastAt := s.lastScanAt
+	s.lastScanMu.RUnlock()
+
+	if lastAt.IsZero() {
+		return 0, true
+	}
+	dueAt := lastAt.Add(interval)
+	remaining := time.Until(dueAt)
+	if remaining <= 0 {
+		return 0, true
+	}
+	s.nextScanUnixNano.Store(dueAt.UnixNano())
+	return remaining, false
 }
 
 func (s *DistillationAuditService) nextScanInterval() time.Duration {
@@ -281,10 +438,12 @@ func (s *DistillationAuditService) runPeriodicTick() {
 	s.expireDueThrottles(ctx)
 
 	if !s.isRiskControlEnabled(ctx) {
+		s.nextScanUnixNano.Store(0)
 		return
 	}
 	cfg, err := s.loadStoredConfig(ctx)
 	if err != nil || cfg == nil || !cfg.Enabled || cfg.Mode == DistillationAuditModeOff {
+		s.nextScanUnixNano.Store(0)
 		return
 	}
 	if _, err := s.executeScan(ctx, cfg, false); err != nil {
@@ -360,6 +519,7 @@ func (s *DistillationAuditService) UpdateConfig(
 	if err != nil {
 		return nil, err
 	}
+	wasActive := cfg.Enabled && cfg.Mode != DistillationAuditModeOff
 
 	if input.Enabled != nil {
 		cfg.Enabled = *input.Enabled
@@ -407,6 +567,12 @@ func (s *DistillationAuditService) UpdateConfig(
 	if input.ExcludedAccountIDs != nil {
 		cfg.ExcludedAccountIDs = normalizeExcludedAccountIDs(*input.ExcludedAccountIDs)
 	}
+	if input.AllowlistUserIDs != nil {
+		cfg.AllowlistUserIDs = normalizeInt64IDs(*input.AllowlistUserIDs)
+	}
+	if input.RelayUserIDs != nil {
+		cfg.RelayUserIDs = normalizeInt64IDs(*input.RelayUserIDs)
+	}
 	if input.ModelFilter != nil {
 		if err := validateDistillationModelFilter(*input.ModelFilter); err != nil {
 			return nil, err
@@ -430,6 +596,15 @@ func (s *DistillationAuditService) UpdateConfig(
 	}
 	if input.ThrottleDurationMinutes != nil {
 		cfg.ThrottleDurationMinutes = *input.ThrottleDurationMinutes
+	}
+	if input.CircuitBreakEnabled != nil {
+		cfg.CircuitBreakEnabled = *input.CircuitBreakEnabled
+	}
+	if input.CircuitBreakStrikeThreshold != nil {
+		cfg.CircuitBreakStrikeThreshold = *input.CircuitBreakStrikeThreshold
+	}
+	if input.CircuitBreakDurationMinutes != nil {
+		cfg.CircuitBreakDurationMinutes = *input.CircuitBreakDurationMinutes
 	}
 	if input.DisableKeyEnabled != nil {
 		cfg.DisableKeyEnabled = *input.DisableKeyEnabled
@@ -463,6 +638,26 @@ func (s *DistillationAuditService) UpdateConfig(
 		return nil, fmt.Errorf("save distillation audit config: %w", err)
 	}
 
+	if s.repo != nil && len(cfg.AllowlistUserIDs) > 0 {
+		for _, uid := range cfg.AllowlistUserIDs {
+			_, _ = s.repo.DeleteFingerprintPenaltiesByUser(ctx, uid)
+		}
+	}
+	s.refreshRuntimePolicy(ctx)
+
+	nowActive := cfg.Enabled && cfg.Mode != DistillationAuditModeOff && s.isRiskControlEnabled(ctx)
+	if nowActive {
+		if !wasActive || s.autoScans.Load() == 0 {
+			s.immediateScanPending.Store(true)
+			if s.loopStarted.Load() {
+				s.nextScanUnixNano.Store(time.Now().Add(200 * time.Millisecond).UnixNano())
+			}
+		}
+	} else {
+		s.immediateScanPending.Store(false)
+		s.nextScanUnixNano.Store(0)
+	}
+
 	select {
 	case s.wakeCh <- struct{}{}:
 	default:
@@ -477,22 +672,34 @@ func (s *DistillationAuditService) GetStatus(ctx context.Context) (*Distillation
 		return nil, err
 	}
 	riskEnabled := s.isRiskControlEnabled(ctx)
+	schedulerActive := s.loopStarted.Load() && riskEnabled && cfg.Enabled && cfg.Mode != DistillationAuditModeOff
 	status := &DistillationAuditRuntimeStatus{
-		Enabled:             cfg.Enabled,
-		RiskControlEnabled:  riskEnabled,
-		Mode:                cfg.Mode,
-		WindowMinutes:       cfg.WindowMinutes,
-		ScanIntervalMinutes: cfg.ScanIntervalMinutes,
-		Scanning:            s.scanning.Load(),
-		TotalScans:          s.totalScans.Load(),
-		TotalEvaluatedUsers: s.totalEvaluatedUsers.Load(),
-		TotalHits:           s.totalHits.Load(),
-		TotalThrottled:      s.totalThrottled.Load(),
-		TotalKeysDisabled:   s.totalKeysDisabled.Load(),
-		TotalBanned:         s.totalBanned.Load(),
-		TotalRestored:       s.totalRestored.Load(),
-		ScanErrors:          s.scanErrors.Load(),
-		ActivePenalties:     []DistillationAuditPenalty{},
+		Enabled:                    cfg.Enabled,
+		RiskControlEnabled:         riskEnabled,
+		SchedulerActive:            schedulerActive,
+		Mode:                       cfg.Mode,
+		WindowMinutes:              cfg.WindowMinutes,
+		ScanIntervalMinutes:        cfg.ScanIntervalMinutes,
+		Scanning:                   s.scanning.Load(),
+		TotalScans:                 s.totalScans.Load(),
+		AutoScans:                  s.autoScans.Load(),
+		ManualScans:                s.manualScans.Load(),
+		TotalEvaluatedUsers:        s.totalEvaluatedUsers.Load(),
+		TotalHits:                  s.totalHits.Load(),
+		TotalThrottled:             s.totalThrottled.Load(),
+		TotalCircuitBroken:         s.totalCircuitBroken.Load(),
+		TotalKeysDisabled:          s.totalKeysDisabled.Load(),
+		TotalBanned:                s.totalBanned.Load(),
+		TotalRestored:              s.totalRestored.Load(),
+		ScanErrors:                 s.scanErrors.Load(),
+		ActivePenalties:            []DistillationAuditPenalty{},
+		ActiveFingerprintPenalties: []DistillationFingerprintPenalty{},
+	}
+	if schedulerActive {
+		if nextNano := s.nextScanUnixNano.Load(); nextNano > 0 {
+			t := time.Unix(0, nextNano).UTC()
+			status.NextScanAt = &t
+		}
 	}
 
 	s.lastScanMu.RLock()
@@ -500,6 +707,7 @@ func (s *DistillationAuditService) GetStatus(ctx context.Context) (*Distillation
 		t := s.lastScanAt
 		status.LastScanAt = &t
 	}
+	status.LastScanSource = s.lastScanSource
 	status.LastScanDurationMS = s.lastScanDurationMS
 	status.LastScanCandidates = s.lastScanCandidates
 	status.LastScanHits = s.lastScanHits
@@ -525,6 +733,16 @@ func (s *DistillationAuditService) GetStatus(ctx context.Context) (*Distillation
 					status.ActiveKeyDisabledCount++
 				case DistillationPenaltyLevelBanned:
 					status.ActiveBannedCount++
+				}
+			}
+		}
+		if fpPenalties, fpErr := s.repo.ListActiveFingerprintPenalties(ctx, time.Now().UTC(), 200); fpErr == nil && len(fpPenalties) > 0 {
+			status.ActiveFingerprintPenalties = fpPenalties
+			for _, fp := range fpPenalties {
+				if fp.Level >= DistillationFPPenaltyLevelCircuitBroken {
+					status.ActiveFPCircuitBrokenCount++
+				} else {
+					status.ActiveFPThrottledCount++
 				}
 			}
 		}
@@ -563,6 +781,24 @@ func (s *DistillationAuditService) SearchAccounts(
 	return items, nil
 }
 
+func (s *DistillationAuditService) SearchUsers(
+	ctx context.Context,
+	keyword string,
+	limit int,
+) ([]DistillationUserSummary, error) {
+	if s == nil || s.repo == nil {
+		return []DistillationUserSummary{}, nil
+	}
+	items, err := s.repo.SearchUsers(ctx, strings.TrimSpace(keyword), limit)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return []DistillationUserSummary{}, nil
+	}
+	return items, nil
+}
+
 // RunManualScan triggers an immediate sliding-window scan (works even if automatic background scanning is disabled,
 // evaluating under the currently configured mode; if mode == off, evaluates in observe mode so admins can preview).
 func (s *DistillationAuditService) RunManualScan(ctx context.Context) (*DistillationAuditScanResult, error) {
@@ -581,11 +817,52 @@ func (s *DistillationAuditService) RestoreUser(
 	ctx context.Context,
 	userID int64,
 ) (*DistillationAuditRestoreUserResult, error) {
-	if s == nil || s.userRepo == nil {
-		return nil, infraerrors.InternalServer("DISTILLATION_USER_REPOSITORY_UNAVAILABLE", "用户仓储不可用")
+	return s.RestoreUserFingerprint(ctx, userID, "")
+}
+
+func (s *DistillationAuditService) RestoreUserFingerprint(
+	ctx context.Context,
+	userID int64,
+	fingerprint string,
+) (*DistillationAuditRestoreUserResult, error) {
+	if s == nil {
+		return nil, infraerrors.InternalServer("DISTILLATION_AUDIT_UNAVAILABLE", "蒸馏审计服务不可用")
 	}
 	if userID <= 0 {
 		return nil, infraerrors.BadRequest("INVALID_USER_ID", "用户 ID 无效")
+	}
+	fp := strings.TrimSpace(fingerprint)
+	if fp != "" {
+		if s.repo != nil {
+			if err := s.repo.DeleteFingerprintPenalty(ctx, userID, fp); err != nil {
+				return nil, err
+			}
+		}
+		s.fpRateMu.Lock()
+		delete(s.localFPRPM, distillationFPKey{UserID: userID, Fingerprint: fp})
+		delete(s.localFPInflight, distillationFPKey{UserID: userID, Fingerprint: fp})
+		s.fpRateMu.Unlock()
+
+		s.refreshRuntimePolicy(ctx)
+		s.totalRestored.Add(1)
+
+		userStatus := StatusActive
+		if s.userRepo != nil {
+			if u, uErr := s.userRepo.GetByID(ctx, userID); uErr == nil && u != nil {
+				userStatus = u.Status
+			}
+		}
+		return &DistillationAuditRestoreUserResult{
+			UserID:               userID,
+			ClientFingerprint:    fp,
+			Status:               userStatus,
+			RestoredAPIKeyIDs:    []int64{},
+			RestoredFingerprints: 1,
+		}, nil
+	}
+
+	if s.userRepo == nil {
+		return nil, infraerrors.InternalServer("DISTILLATION_USER_REPOSITORY_UNAVAILABLE", "用户仓储不可用")
 	}
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
@@ -646,19 +923,40 @@ func (s *DistillationAuditService) RestoreUser(
 		}
 	}
 
-	if penalty != nil && s.repo != nil {
-		_ = s.repo.DeletePenalty(ctx, userID)
+	restoredFPs := 0
+	if s.repo != nil {
+		if penalty != nil {
+			_ = s.repo.DeletePenalty(ctx, userID)
+		}
+		if n, dErr := s.repo.DeleteFingerprintPenaltiesByUser(ctx, userID); dErr == nil {
+			restoredFPs = n
+		}
 	}
+	s.fpRateMu.Lock()
+	for k := range s.localFPRPM {
+		if k.UserID == userID {
+			delete(s.localFPRPM, k)
+		}
+	}
+	for k := range s.localFPInflight {
+		if k.UserID == userID {
+			delete(s.localFPInflight, k)
+		}
+	}
+	s.fpRateMu.Unlock()
+
 	if s.authCacheInvalidator != nil {
 		s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, userID)
 	}
+	s.refreshRuntimePolicy(ctx)
 	s.totalRestored.Add(1)
 
 	return &DistillationAuditRestoreUserResult{
-		UserID:            userID,
-		Status:            user.Status,
-		RestoredLimits:    restoredLimits,
-		RestoredAPIKeyIDs: restoredKeyIDs,
+		UserID:               userID,
+		Status:               user.Status,
+		RestoredLimits:       restoredLimits,
+		RestoredAPIKeyIDs:    restoredKeyIDs,
+		RestoredFingerprints: restoredFPs,
 	}, nil
 }
 
@@ -677,9 +975,33 @@ func (s *DistillationAuditService) executeScan(
 	windowEnd := started.UTC()
 	windowStart := windowEnd.Add(-time.Duration(cfg.WindowMinutes) * time.Minute)
 
+	scanSource := "auto"
+	if manual {
+		scanSource = "manual"
+	}
+
 	effectiveMode := cfg.Mode
 	if manual && effectiveMode == DistillationAuditModeOff {
 		effectiveMode = DistillationAuditModeObserve
+	}
+	enforceMode := effectiveMode == DistillationAuditModeEnforce
+
+	// Flush buffered sub-fingerprint traffic buckets so the scan evaluates up-to-date live metrics.
+	_ = s.FlushTrafficBuckets(ctx)
+
+	immuneSet := make(map[int64]struct{}, len(cfg.AllowlistUserIDs))
+	for _, uid := range cfg.AllowlistUserIDs {
+		if uid > 0 {
+			immuneSet[uid] = struct{}{}
+		}
+	}
+	relaySet := make(map[int64]struct{}, len(cfg.RelayUserIDs))
+	for _, uid := range cfg.RelayUserIDs {
+		if uid > 0 {
+			if _, immune := immuneSet[uid]; !immune {
+				relaySet[uid] = struct{}{}
+			}
+		}
 	}
 
 	candidates, err := s.repo.AggregateUserWindows(ctx, DistillationWindowQueryParams{
@@ -689,6 +1011,8 @@ func (s *DistillationAuditService) executeScan(
 		AllGroups:          cfg.AllGroups,
 		GroupIDs:           cfg.GroupIDs,
 		ExcludedAccountIDs: cfg.ExcludedAccountIDs,
+		AllowlistUserIDs:   cfg.AllowlistUserIDs,
+		RelayUserIDs:       cfg.RelayUserIDs,
 		ModelFilter:        cfg.ModelFilter,
 		ScriptUAKeywords:   cfg.Features.ScriptUAKeywords,
 		Limit:              500,
@@ -696,7 +1020,7 @@ func (s *DistillationAuditService) executeScan(
 	durationMS := time.Since(started).Milliseconds()
 	if err != nil {
 		s.scanErrors.Add(1)
-		s.recordLastScan(started, durationMS, 0, 0, err.Error())
+		s.recordLastScan(started, scanSource, durationMS, 0, 0, err.Error())
 		return nil, err
 	}
 
@@ -712,20 +1036,50 @@ func (s *DistillationAuditService) executeScan(
 	res := &DistillationAuditScanResult{
 		WindowStart:    windowStart,
 		WindowEnd:      windowEnd,
-		Candidates:     len(candidates),
 		FlaggedRecords: []DistillationAuditLog{},
 	}
 
+	evaluatedCount := 0
 	for _, agg := range candidates {
-		eval := EvaluateDistillationAggregate(agg, cfg, cfg.WindowMinutes)
+		// Non-relay exemption allowlist ("免死金牌"): skip distillation audit completely.
+		if _, immune := immuneSet[agg.UserID]; immune {
+			continue
+		}
+		evaluatedCount++
+
+		effectiveWinStart := windowStart
+		effectiveWinMinutes := cfg.WindowMinutes
+		if !agg.EffectiveWindowStart.IsZero() && agg.EffectiveWindowStart.After(windowStart) && agg.EffectiveWindowStart.Before(windowEnd) {
+			effectiveWinStart = agg.EffectiveWindowStart
+			effectiveWinMinutes = int(math.Ceil(windowEnd.Sub(effectiveWinStart).Minutes()))
+			if effectiveWinMinutes < 1 {
+				effectiveWinMinutes = 1
+			}
+		}
+
+		eval := EvaluateDistillationAggregate(agg, cfg, effectiveWinMinutes)
 		if !eval.Flagged && !cfg.RecordNonHits {
 			continue
 		}
 
+		fp := strings.TrimSpace(agg.ClientFingerprint)
+		isSubFingerprint := fp != "" && fp != "legacy:user"
+		_, isRelayUser := relaySet[agg.UserID]
+
 		// Cooldown deduplication prevents repeated strikes within the same overlapping window.
+		// Sub-fingerprint mode scopes cooldown to (user_id, client_fingerprint) so one end-user's
+		// penalty cooldown behind a relay never shields a different offending end-user.
 		if eval.Flagged && cfg.CooldownMinutes > 0 {
 			since := started.Add(-time.Duration(cfg.CooldownMinutes) * time.Minute)
-			recent, rErr := s.repo.HasRecentFlaggedByUserSince(ctx, agg.UserID, since)
+			var (
+				recent bool
+				rErr   error
+			)
+			if isSubFingerprint {
+				recent, rErr = s.repo.HasRecentFlaggedFingerprintSince(ctx, agg.UserID, fp, since, enforceMode)
+			} else {
+				recent, rErr = s.repo.HasRecentFlaggedByUserSince(ctx, agg.UserID, since, enforceMode)
+			}
 			if rErr == nil && recent {
 				continue
 			}
@@ -733,12 +1087,15 @@ func (s *DistillationAuditService) executeScan(
 
 		uid := agg.UserID
 		entry := &DistillationAuditLog{
-			WindowStart:       windowStart,
+			WindowStart:       effectiveWinStart,
 			WindowEnd:         windowEnd,
-			WindowMinutes:     cfg.WindowMinutes,
+			WindowMinutes:     effectiveWinMinutes,
 			UserID:            &uid,
 			UserEmail:         agg.UserEmail,
 			UserStatus:        agg.UserStatus,
+			ClientFingerprint: fp,
+			FingerprintSource: strings.TrimSpace(agg.FingerprintSource),
+			IsRelayUser:       isRelayUser,
 			APIKeyID:          agg.TopAPIKeyID,
 			APIKeyName:        agg.TopAPIKeyName,
 			GroupID:           agg.TopGroupID,
@@ -761,7 +1118,10 @@ func (s *DistillationAuditService) executeScan(
 			EvalDurationMS:    &evalDurInt,
 		}
 
-		var penaltyToSave *DistillationAuditPenalty
+		var (
+			penaltyToSave   *DistillationAuditPenalty
+			fpPenaltyToSave *DistillationFingerprintPenalty
+		)
 		if eval.Flagged {
 			res.Hits++
 			s.totalHits.Add(1)
@@ -772,22 +1132,43 @@ func (s *DistillationAuditService) executeScan(
 				entry.ActionDetail = "风控白名单或管理员豁免，仅记录不执行处罚"
 			} else {
 				priorStrikes := 0
+				distinctFPs := 1
+				if agg.DistinctFingerprints > 1 {
+					distinctFPs = agg.DistinctFingerprints
+				}
 				if cfg.StrikeWindowHours > 0 {
 					strikeSince := started.Add(-time.Duration(cfg.StrikeWindowHours) * time.Hour)
-					if n, cErr := s.repo.CountFlaggedByUserSince(ctx, agg.UserID, strikeSince); cErr == nil {
-						priorStrikes = n
+					if isSubFingerprint {
+						if n, cErr := s.repo.CountFlaggedFingerprintByUserSince(ctx, agg.UserID, fp, strikeSince, enforceMode); cErr == nil {
+							priorStrikes = n
+						}
+						if enforceMode {
+							if d, dErr := s.repo.CountDistinctFlaggedFingerprintsByUserSince(ctx, agg.UserID, fp, strikeSince); dErr == nil && d > distinctFPs {
+								distinctFPs = d
+							}
+						}
+					} else {
+						if n, cErr := s.repo.CountFlaggedByUserSince(ctx, agg.UserID, strikeSince, enforceMode); cErr == nil {
+							priorStrikes = n
+						}
 					}
 				}
-				entry.StrikeCount = priorStrikes + 1
+				fpStrikes := priorStrikes + 1
+				entry.StrikeCount = fpStrikes
 
-				if effectiveMode == DistillationAuditModeEnforce {
-					penaltyToSave = s.applyGraduatedEnforcement(ctx, cfg, agg, entry, started)
+				if enforceMode {
+					penaltyToSave, fpPenaltyToSave = s.applyGraduatedEnforcement(
+						ctx, cfg, agg, entry, isRelayUser, isSubFingerprint, fpStrikes, distinctFPs, started,
+					)
 					if entry.AutoBanned {
 						res.Banned++
 						s.totalBanned.Add(1)
 					} else if entry.KeyDisabled {
 						res.KeysDisabled++
 						s.totalKeysDisabled.Add(1)
+					} else if entry.Action == DistillationAuditActionFPCircuitBreak {
+						res.CircuitBroken++
+						s.totalCircuitBroken.Add(1)
 					} else if entry.AutoThrottled {
 						res.Throttled++
 						s.totalThrottled.Add(1)
@@ -813,16 +1194,34 @@ func (s *DistillationAuditService) executeScan(
 			}
 			entry.PenaltyLevel = penaltyToSave.Level
 		}
+		if fpPenaltyToSave != nil {
+			logID := entry.ID
+			fpPenaltyToSave.LastLogID = &logID
+			if fpErr := s.repo.UpsertFingerprintPenalty(ctx, fpPenaltyToSave); fpErr != nil {
+				slog.Warn("distillation_audit.upsert_fp_penalty_failed", "user_id", agg.UserID, "fp", fpPenaltyToSave.ClientFingerprint, "error", fpErr)
+			}
+			if entry.PenaltyLevel < fpPenaltyToSave.Level {
+				entry.PenaltyLevel = fpPenaltyToSave.Level
+			}
+		}
 		if entry.Flagged {
 			res.FlaggedRecords = append(res.FlaggedRecords, *entry)
 		}
 	}
 
+	res.Candidates = evaluatedCount
+	s.refreshRuntimePolicy(ctx)
+
 	totalDur := time.Since(started).Milliseconds()
 	res.DurationMS = totalDur
 	s.totalScans.Add(1)
-	s.totalEvaluatedUsers.Add(int64(len(candidates)))
-	s.recordLastScan(started, totalDur, len(candidates), res.Hits, "")
+	if manual {
+		s.manualScans.Add(1)
+	} else {
+		s.autoScans.Add(1)
+	}
+	s.totalEvaluatedUsers.Add(int64(evaluatedCount))
+	s.recordLastScan(started, scanSource, totalDur, evaluatedCount, res.Hits, "")
 	return res, nil
 }
 
@@ -831,24 +1230,207 @@ func (s *DistillationAuditService) applyGraduatedEnforcement(
 	cfg *DistillationAuditConfig,
 	agg DistillationUserWindowAggregate,
 	entry *DistillationAuditLog,
+	isRelayUser bool,
+	isSubFingerprint bool,
+	fpStrikes int,
+	distinctFPs int,
 	now time.Time,
-) *DistillationAuditPenalty {
+) (*DistillationAuditPenalty, *DistillationFingerprintPenalty) {
 	if s.userRepo == nil {
 		entry.Action = DistillationAuditActionObserve
 		entry.ActionDetail = "用户仓储未注入，降级为仅记录"
-		return nil
+		return nil, nil
 	}
 	user, err := s.userRepo.GetByID(ctx, agg.UserID)
 	if err != nil || user == nil {
 		slog.Warn("distillation_audit.get_user_failed", "user_id", agg.UserID, "error", err)
 		entry.Action = DistillationAuditActionObserve
 		entry.ActionDetail = "读取用户信息失败，未执行自动处置"
-		return nil
+		return nil, nil
 	}
 	if user.IsAdmin() {
 		entry.Action = DistillationAuditActionAllowlistSkip
 		entry.ActionDetail = "管理员账号自动豁免处罚"
-		return nil
+		return nil, nil
+	}
+
+	// Sub-Fingerprint-First Enforcement (Option 2):
+	//  - Single offending sub-fingerprint (or ANY hit under a protected Relay Account):
+	//    Tier 1 precision throttles ONLY (user_id, client_fingerprint);
+	//    Tier 2 circuit-breaks ONLY (user_id, client_fingerprint) with HTTP 429;
+	//    NEVER disables API keys or bans the account for relay stations or single-terminal hits.
+	//  - Non-Relay Account rotating across multiple distinct sub-fingerprints:
+	//    Escalates to Disable Triggering API Key (>= DisableKeyStrikeThreshold distinct FPs)
+	//    and Auto-Ban User Account (>= BanStrikeThreshold distinct FPs).
+	if isSubFingerprint {
+		fp := strings.TrimSpace(agg.ClientFingerprint)
+		buildFPCircuitBreak := func() *DistillationFingerprintPenalty {
+			zero := 0
+			dur := cfg.CircuitBreakDurationMinutes
+			if dur <= 0 {
+				dur = defaultDistillationCircuitBreakDurationMinutes
+			}
+			tNow := now.UTC()
+			return &DistillationFingerprintPenalty{
+				UserID:             user.ID,
+				UserEmail:          user.Email,
+				UserStatus:         user.Status,
+				ClientFingerprint:  fp,
+				FingerprintSource:  strings.TrimSpace(agg.FingerprintSource),
+				IsRelayUser:        isRelayUser,
+				Level:              DistillationFPPenaltyLevelCircuitBroken,
+				AppliedRPMLimit:    &zero,
+				AppliedConcurrency: &zero,
+				StrikeCount:        fpStrikes,
+				SampleAPIKeyID:     agg.TopAPIKeyID,
+				SampleAPIKeyName:   agg.TopAPIKeyName,
+				SampleModel:        agg.TopModel,
+				SampleUserAgent:    agg.TopUserAgent,
+				ThrottledAt:        tNow,
+				ExpiresAt:          tNow.Add(time.Duration(dur) * time.Minute),
+			}
+		}
+
+		// Account-level multi-fingerprint rotation escalation (strictly skipped for Relay Accounts)
+		if !isRelayUser {
+			existingPenalty, _ := s.repo.GetPenaltyByUserID(ctx, agg.UserID)
+			accountPenalty := &DistillationAuditPenalty{
+				UserID:              user.ID,
+				UserEmail:           user.Email,
+				UserStatus:          user.Status,
+				OriginalRPMLimit:    user.RPMLimit,
+				OriginalConcurrency: user.Concurrency,
+				DisabledAPIKeyIDs:   []int64{},
+			}
+			if existingPenalty != nil {
+				accountPenalty.OriginalRPMLimit = existingPenalty.OriginalRPMLimit
+				accountPenalty.OriginalConcurrency = existingPenalty.OriginalConcurrency
+				accountPenalty.AppliedRPMLimit = existingPenalty.AppliedRPMLimit
+				accountPenalty.AppliedConcurrency = existingPenalty.AppliedConcurrency
+				accountPenalty.DisabledAPIKeyIDs = append([]int64{}, existingPenalty.DisabledAPIKeyIDs...)
+				accountPenalty.ThrottledAt = existingPenalty.ThrottledAt
+				accountPenalty.ThrottleExpiresAt = existingPenalty.ThrottleExpiresAt
+			}
+
+			if cfg.AutoBanEnabled && cfg.BanStrikeThreshold > 0 && distinctFPs >= cfg.BanStrikeThreshold {
+				if user.Status != StatusDisabled {
+					user.Status = StatusDisabled
+					if uErr := s.userRepo.Update(ctx, user, UserUpdateFields{Status: true}); uErr != nil {
+						slog.Warn("distillation_audit.ban_user_failed", "user_id", user.ID, "error", uErr)
+						entry.Action = DistillationAuditActionObserve
+						entry.ActionDetail = "自动禁用账号写库失败"
+						return nil, nil
+					}
+				}
+				if s.authCacheInvalidator != nil {
+					s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, user.ID)
+				}
+				accountPenalty.Level = DistillationPenaltyLevelBanned
+				accountPenalty.UserStatus = StatusDisabled
+				entry.UserStatus = StatusDisabled
+				entry.StrikeCount = distinctFPs
+				entry.Action = DistillationAuditActionBanUser
+				entry.AutoBanned = true
+				entry.ActionDetail = fmt.Sprintf(
+					"三级对抗封号：非中转账号在周期内轮换 %d/%d 个不同子指纹继续蒸馏，已自动封禁账号",
+					distinctFPs, cfg.BanStrikeThreshold,
+				)
+				return accountPenalty, nil
+			}
+
+			if cfg.DisableKeyEnabled && cfg.DisableKeyStrikeThreshold > 0 && distinctFPs >= cfg.DisableKeyStrikeThreshold &&
+				agg.TopAPIKeyID != nil && *agg.TopAPIKeyID > 0 && s.apiKeyRepo != nil {
+				keyID := *agg.TopAPIKeyID
+				key, kErr := s.apiKeyRepo.GetByID(ctx, keyID)
+				if kErr == nil && key != nil && key.UserID == user.ID {
+					if key.Status != StatusAPIKeyDisabled {
+						key.Status = StatusAPIKeyDisabled
+						if uErr := s.apiKeyRepo.Update(ctx, key, APIKeyUpdateFields{Status: true}); uErr != nil {
+							slog.Warn("distillation_audit.disable_key_failed", "api_key_id", keyID, "error", uErr)
+						} else {
+							accountPenalty.DisabledAPIKeyIDs = appendUniqueInt64(accountPenalty.DisabledAPIKeyIDs, keyID)
+							entry.KeyDisabled = true
+						}
+					} else {
+						accountPenalty.DisabledAPIKeyIDs = appendUniqueInt64(accountPenalty.DisabledAPIKeyIDs, keyID)
+						entry.KeyDisabled = true
+					}
+				}
+				if s.authCacheInvalidator != nil {
+					s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, user.ID)
+				}
+				if entry.KeyDisabled {
+					accountPenalty.Level = DistillationPenaltyLevelKeyDisabled
+					entry.StrikeCount = distinctFPs
+					entry.Action = DistillationAuditActionDisableKey
+					keyLabel := entry.APIKeyName
+					if keyLabel == "" {
+						keyLabel = fmt.Sprintf("#%d", keyID)
+					}
+					fpBlock := buildFPCircuitBreak()
+					entry.ActionDetail = fmt.Sprintf(
+						"多指纹对抗升级：检测到 %d/%d 个不同子指纹轮换蒸馏，已禁用 API Key「%s」并熔断当前子指纹 %s",
+						distinctFPs, cfg.DisableKeyStrikeThreshold, keyLabel, fp,
+					)
+					return accountPenalty, fpBlock
+				}
+			}
+		}
+
+		// Tier 2: Sub-Fingerprint Circuit Break (same sub-fingerprint repeated hit)
+		if cfg.CircuitBreakEnabled && cfg.CircuitBreakStrikeThreshold > 0 && fpStrikes >= cfg.CircuitBreakStrikeThreshold {
+			fpBlock := buildFPCircuitBreak()
+			entry.Action = DistillationAuditActionFPCircuitBreak
+			relayNote := "不影响同账号其他终端"
+			if isRelayUser {
+				relayNote = "中转保护生效，不封 Key 不封号，不影响其他终端"
+			}
+			entry.ActionDetail = fmt.Sprintf(
+				"二级子指纹熔断：子指纹 %s 累计命中 %d/%d 次，已精准拦截 %d 分钟（HTTP 429，%s）",
+				fp, fpStrikes, cfg.CircuitBreakStrikeThreshold, cfg.CircuitBreakDurationMinutes, relayNote,
+			)
+			return nil, fpBlock
+		}
+
+		// Tier 1: Sub-Fingerprint Dynamic Throttle
+		if cfg.AutoThrottleEnabled {
+			rpm := cfg.ThrottleRPM
+			conc := cfg.ThrottleConcurrency
+			tNow := now.UTC()
+			fpThrottle := &DistillationFingerprintPenalty{
+				UserID:             user.ID,
+				UserEmail:          user.Email,
+				UserStatus:         user.Status,
+				ClientFingerprint:  fp,
+				FingerprintSource:  strings.TrimSpace(agg.FingerprintSource),
+				IsRelayUser:        isRelayUser,
+				Level:              DistillationFPPenaltyLevelThrottled,
+				AppliedRPMLimit:    &rpm,
+				AppliedConcurrency: &conc,
+				StrikeCount:        fpStrikes,
+				SampleAPIKeyID:     agg.TopAPIKeyID,
+				SampleAPIKeyName:   agg.TopAPIKeyName,
+				SampleModel:        agg.TopModel,
+				SampleUserAgent:    agg.TopUserAgent,
+				ThrottledAt:        tNow,
+				ExpiresAt:          tNow.Add(time.Duration(cfg.ThrottleDurationMinutes) * time.Minute),
+			}
+			entry.Action = DistillationAuditActionFPThrottle
+			entry.AutoThrottled = true
+			relayNote := "不影响同账号其他终端"
+			if isRelayUser {
+				relayNote = "中转保护生效，不影响其他下游用户"
+			}
+			entry.ActionDetail = fmt.Sprintf(
+				"一级子指纹精准限速：仅限制子指纹 %s 为 RPM≤%d、并发≤%d（持续 %d 分钟自动恢复，%s）",
+				fp, cfg.ThrottleRPM, cfg.ThrottleConcurrency, cfg.ThrottleDurationMinutes, relayNote,
+			)
+			return nil, fpThrottle
+		}
+
+		entry.Action = DistillationAuditActionObserve
+		entry.ActionDetail = "未开启子指纹限流或熔断动作，仅记录风险"
+		return nil, nil
 	}
 
 	existingPenalty, _ := s.repo.GetPenaltyByUserID(ctx, agg.UserID)
@@ -870,71 +1452,73 @@ func (s *DistillationAuditService) applyGraduatedEnforcement(
 		penalty.ThrottleExpiresAt = existingPenalty.ThrottleExpiresAt
 	}
 
-	// Tier 3: Account Auto-Ban
-	if cfg.AutoBanEnabled && cfg.BanStrikeThreshold > 0 && entry.StrikeCount >= cfg.BanStrikeThreshold {
-		if user.Status != StatusDisabled {
-			user.Status = StatusDisabled
-			if uErr := s.userRepo.Update(ctx, user, UserUpdateFields{Status: true}); uErr != nil {
-				slog.Warn("distillation_audit.ban_user_failed", "user_id", user.ID, "error", uErr)
-				entry.Action = DistillationAuditActionObserve
-				entry.ActionDetail = "自动禁用账号写库失败"
-				return nil
+	if !isRelayUser {
+		// Legacy Tier 3: Account Auto-Ban
+		if cfg.AutoBanEnabled && cfg.BanStrikeThreshold > 0 && entry.StrikeCount >= cfg.BanStrikeThreshold {
+			if user.Status != StatusDisabled {
+				user.Status = StatusDisabled
+				if uErr := s.userRepo.Update(ctx, user, UserUpdateFields{Status: true}); uErr != nil {
+					slog.Warn("distillation_audit.ban_user_failed", "user_id", user.ID, "error", uErr)
+					entry.Action = DistillationAuditActionObserve
+					entry.ActionDetail = "自动禁用账号写库失败"
+					return nil, nil
+				}
 			}
+			if s.authCacheInvalidator != nil {
+				s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, user.ID)
+			}
+			penalty.Level = DistillationPenaltyLevelBanned
+			penalty.UserStatus = StatusDisabled
+			entry.UserStatus = StatusDisabled
+			entry.Action = DistillationAuditActionBanUser
+			entry.AutoBanned = true
+			entry.ActionDetail = fmt.Sprintf("三级处置：累计命中 %d/%d 次，已自动封禁账号", entry.StrikeCount, cfg.BanStrikeThreshold)
+			return penalty, nil
 		}
-		if s.authCacheInvalidator != nil {
-			s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, user.ID)
-		}
-		penalty.Level = DistillationPenaltyLevelBanned
-		penalty.UserStatus = StatusDisabled
-		entry.UserStatus = StatusDisabled
-		entry.Action = DistillationAuditActionBanUser
-		entry.AutoBanned = true
-		entry.ActionDetail = fmt.Sprintf("三级处置：累计命中 %d/%d 次，已自动封禁账号", entry.StrikeCount, cfg.BanStrikeThreshold)
-		return penalty
-	}
 
-	// Tier 2: Triggering API Key Disable (+ keep/apply throttle)
-	if cfg.DisableKeyEnabled && cfg.DisableKeyStrikeThreshold > 0 && entry.StrikeCount >= cfg.DisableKeyStrikeThreshold &&
-		agg.TopAPIKeyID != nil && *agg.TopAPIKeyID > 0 && s.apiKeyRepo != nil {
-		keyID := *agg.TopAPIKeyID
-		key, kErr := s.apiKeyRepo.GetByID(ctx, keyID)
-		if kErr == nil && key != nil && key.UserID == user.ID {
-			if key.Status != StatusAPIKeyDisabled {
-				key.Status = StatusAPIKeyDisabled
-				if uErr := s.apiKeyRepo.Update(ctx, key, APIKeyUpdateFields{Status: true}); uErr != nil {
-					slog.Warn("distillation_audit.disable_key_failed", "api_key_id", keyID, "error", uErr)
+		// Legacy Tier 2: Triggering API Key Disable (+ keep/apply throttle)
+		if cfg.DisableKeyEnabled && cfg.DisableKeyStrikeThreshold > 0 && entry.StrikeCount >= cfg.DisableKeyStrikeThreshold &&
+			agg.TopAPIKeyID != nil && *agg.TopAPIKeyID > 0 && s.apiKeyRepo != nil {
+			keyID := *agg.TopAPIKeyID
+			key, kErr := s.apiKeyRepo.GetByID(ctx, keyID)
+			if kErr == nil && key != nil && key.UserID == user.ID {
+				if key.Status != StatusAPIKeyDisabled {
+					key.Status = StatusAPIKeyDisabled
+					if uErr := s.apiKeyRepo.Update(ctx, key, APIKeyUpdateFields{Status: true}); uErr != nil {
+						slog.Warn("distillation_audit.disable_key_failed", "api_key_id", keyID, "error", uErr)
+					} else {
+						penalty.DisabledAPIKeyIDs = appendUniqueInt64(penalty.DisabledAPIKeyIDs, keyID)
+						entry.KeyDisabled = true
+					}
 				} else {
 					penalty.DisabledAPIKeyIDs = appendUniqueInt64(penalty.DisabledAPIKeyIDs, keyID)
 					entry.KeyDisabled = true
 				}
-			} else {
-				penalty.DisabledAPIKeyIDs = appendUniqueInt64(penalty.DisabledAPIKeyIDs, keyID)
-				entry.KeyDisabled = true
 			}
-		}
-		if cfg.AutoThrottleEnabled {
-			s.applyThrottleToUser(ctx, cfg, user, penalty, now)
-			entry.AutoThrottled = true
-		}
-		if s.authCacheInvalidator != nil {
-			s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, user.ID)
-		}
-		if entry.KeyDisabled {
-			penalty.Level = DistillationPenaltyLevelKeyDisabled
-			entry.Action = DistillationAuditActionDisableKey
-			keyLabel := entry.APIKeyName
-			if keyLabel == "" {
-				keyLabel = fmt.Sprintf("#%d", keyID)
+			if cfg.AutoThrottleEnabled {
+				s.applyThrottleToUser(ctx, cfg, user, penalty, now)
+				entry.AutoThrottled = true
 			}
-			entry.ActionDetail = fmt.Sprintf("二级处置：累计命中 %d/%d 次，已禁用 API Key「%s」", entry.StrikeCount, cfg.DisableKeyStrikeThreshold, keyLabel)
-			if entry.AutoThrottled {
-				entry.ActionDetail += fmt.Sprintf(" 并维持限速 (RPM≤%d, 并发≤%d)", cfg.ThrottleRPM, cfg.ThrottleConcurrency)
+			if s.authCacheInvalidator != nil {
+				s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, user.ID)
 			}
-			return penalty
+			if entry.KeyDisabled {
+				penalty.Level = DistillationPenaltyLevelKeyDisabled
+				entry.Action = DistillationAuditActionDisableKey
+				keyLabel := entry.APIKeyName
+				if keyLabel == "" {
+					keyLabel = fmt.Sprintf("#%d", keyID)
+				}
+				entry.ActionDetail = fmt.Sprintf("二级处置：累计命中 %d/%d 次，已禁用 API Key「%s」", entry.StrikeCount, cfg.DisableKeyStrikeThreshold, keyLabel)
+				if entry.AutoThrottled {
+					entry.ActionDetail += fmt.Sprintf(" 并维持限速 (RPM≤%d, 并发≤%d)", cfg.ThrottleRPM, cfg.ThrottleConcurrency)
+				}
+				return penalty, nil
+			}
 		}
 	}
 
-	// Tier 1: Dynamic RPM & Concurrency Throttling
+	// Legacy Tier 1: Dynamic RPM & Concurrency Throttling
 	if cfg.AutoThrottleEnabled {
 		applied := s.applyThrottleToUser(ctx, cfg, user, penalty, now)
 		if applied {
@@ -950,13 +1534,13 @@ func (s *DistillationAuditService) applyGraduatedEnforcement(
 				"一级处置：动态限速 RPM≤%d、并发≤%d（持续 %d 分钟自动恢复）",
 				cfg.ThrottleRPM, cfg.ThrottleConcurrency, cfg.ThrottleDurationMinutes,
 			)
-			return penalty
+			return penalty, nil
 		}
 	}
 
 	entry.Action = DistillationAuditActionObserve
 	entry.ActionDetail = "未开启可用处置动作，仅记录风险"
-	return nil
+	return nil, nil
 }
 
 func (s *DistillationAuditService) applyThrottleToUser(
@@ -995,10 +1579,17 @@ func (s *DistillationAuditService) applyThrottleToUser(
 }
 
 func (s *DistillationAuditService) expireDueThrottles(ctx context.Context) {
-	if s == nil || s.repo == nil || s.userRepo == nil {
+	if s == nil || s.repo == nil {
 		return
 	}
-	expired, err := s.repo.ListExpiredThrottlePenalties(ctx, time.Now().UTC())
+	now := time.Now().UTC()
+	if deletedFP, fpErr := s.repo.DeleteExpiredFingerprintPenalties(ctx, now); fpErr == nil && deletedFP > 0 {
+		s.totalRestored.Add(deletedFP)
+	}
+	if s.userRepo == nil {
+		return
+	}
+	expired, err := s.repo.ListExpiredThrottlePenalties(ctx, now)
 	if err != nil || len(expired) == 0 {
 		return
 	}
@@ -1232,7 +1823,44 @@ func (s *DistillationAuditService) buildConfigView(
 	return &DistillationAuditConfigView{
 		DistillationAuditConfig: *cfg,
 		ExcludedAccounts:        excluded,
+		AllowlistUsers:          s.resolveUserSummaries(ctx, cfg.AllowlistUserIDs),
+		RelayUsers:              s.resolveUserSummaries(ctx, cfg.RelayUserIDs),
 	}, nil
+}
+
+func (s *DistillationAuditService) resolveUserSummaries(ctx context.Context, ids []int64) []DistillationUserSummary {
+	out := make([]DistillationUserSummary, 0, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	byID := make(map[int64]DistillationUserSummary, len(ids))
+	if s != nil && s.repo != nil {
+		if fetched, err := s.repo.ListUsersByIDs(ctx, ids); err == nil {
+			for _, u := range fetched {
+				byID[u.ID] = u
+			}
+		}
+	}
+	for _, id := range ids {
+		if item, ok := byID[id]; ok {
+			out = append(out, item)
+			continue
+		}
+		if s != nil && s.userRepo != nil {
+			if u, err := s.userRepo.GetByID(ctx, id); err == nil && u != nil {
+				out = append(out, DistillationUserSummary{
+					ID:       u.ID,
+					Email:    u.Email,
+					Username: u.Username,
+					Status:   u.Status,
+					Role:     u.Role,
+				})
+				continue
+			}
+		}
+		out = append(out, DistillationUserSummary{ID: id, Email: fmt.Sprintf("UID #%d", id), Status: StatusActive})
+	}
+	return out
 }
 
 func (s *DistillationAuditService) validateGroupIDs(ctx context.Context, groupIDs []int64) error {
@@ -1282,10 +1910,11 @@ func (s *DistillationAuditService) siteName(ctx context.Context) string {
 	return "Sub2API"
 }
 
-func (s *DistillationAuditService) recordLastScan(at time.Time, durationMS int64, candidates, hits int, errMsg string) {
+func (s *DistillationAuditService) recordLastScan(at time.Time, source string, durationMS int64, candidates, hits int, errMsg string) {
 	s.lastScanMu.Lock()
 	defer s.lastScanMu.Unlock()
 	s.lastScanAt = at
+	s.lastScanSource = source
 	s.lastScanDurationMS = durationMS
 	s.lastScanCandidates = candidates
 	s.lastScanHits = hits
@@ -1320,6 +1949,8 @@ func normalizeDistillationConfig(cfg *DistillationAuditConfig) {
 	cfg.MinMatchedFeatures = clampInt(cfg.MinMatchedFeatures, 1, 5, defaultDistillationMinMatchedFeatures)
 	cfg.GroupIDs = normalizeInt64IDs(cfg.GroupIDs)
 	cfg.ExcludedAccountIDs = normalizeExcludedAccountIDs(cfg.ExcludedAccountIDs)
+	cfg.AllowlistUserIDs = normalizeInt64IDs(cfg.AllowlistUserIDs)
+	cfg.RelayUserIDs = excludeInt64IDs(normalizeInt64IDs(cfg.RelayUserIDs), cfg.AllowlistUserIDs)
 	cfg.ModelFilter = normalizeContentModerationModelFilter(cfg.ModelFilter)
 
 	cfg.Features.LowCacheHitWeight = clampFloat(cfg.Features.LowCacheHitWeight, 0, 100)
@@ -1347,10 +1978,29 @@ func normalizeDistillationConfig(cfg *DistillationAuditConfig) {
 	cfg.ThrottleRPM = clampInt(cfg.ThrottleRPM, 1, 5000, defaultDistillationThrottleRPM)
 	cfg.ThrottleConcurrency = clampInt(cfg.ThrottleConcurrency, 1, 200, defaultDistillationThrottleConcurrency)
 	cfg.ThrottleDurationMinutes = clampInt(cfg.ThrottleDurationMinutes, 5, 10080, defaultDistillationThrottleDurationMinutes)
+	cfg.CircuitBreakStrikeThreshold = clampInt(cfg.CircuitBreakStrikeThreshold, 1, 100, defaultDistillationCircuitBreakStrikeThreshold)
+	cfg.CircuitBreakDurationMinutes = clampInt(cfg.CircuitBreakDurationMinutes, 5, 10080, defaultDistillationCircuitBreakDurationMinutes)
 	cfg.DisableKeyStrikeThreshold = clampInt(cfg.DisableKeyStrikeThreshold, 1, 100, defaultDistillationDisableKeyStrikeThreshold)
 	cfg.BanStrikeThreshold = clampInt(cfg.BanStrikeThreshold, 1, 100, defaultDistillationBanStrikeThreshold)
 	cfg.HitRetentionDays = clampInt(cfg.HitRetentionDays, 1, 3650, defaultDistillationHitRetentionDays)
 	cfg.NonHitRetentionDays = clampInt(cfg.NonHitRetentionDays, 1, maxDistillationNonHitRetentionDays, defaultDistillationNonHitRetentionDays)
+}
+
+func excludeInt64IDs(ids []int64, excluded []int64) []int64 {
+	if len(ids) == 0 || len(excluded) == 0 {
+		return ids
+	}
+	exSet := make(map[int64]struct{}, len(excluded))
+	for _, id := range excluded {
+		exSet[id] = struct{}{}
+	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if _, skip := exSet[id]; !skip {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func normalizeDistillationKeywords(raw []string) []string {
