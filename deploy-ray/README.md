@@ -142,6 +142,8 @@ bash deploy.sh up slave
 
 `build` 只读取 `compose.build.yml`，不需要先执行 `init`，也不要求 `ADMIN_PASSWORD`、数据库/Redis 密码或 JWT/TOTP 密钥。已有 `.env` 时，仍由 Compose 读取其中的镜像标签和构建参数；没有 `.env` 时使用默认值及已导出的环境变量，不会创建 `.env`。`compose.app.yml` 继承同一份构建定义，避免构建与启动使用不同镜像。
 
+Go 构建镜像默认跟随仓库版本，不建议在 `.env` 固定 `GOLANG_IMAGE`。`deploy.sh build` 会忽略旧模板写入的 `golang:1.27.3-alpine` 和 `golang:1.27.4-alpine` 默认行，不修改 `.env`。自定义镜像仍需满足 `backend/go.mod` 的版本要求；可用 `GOLANG_IMAGE=... ./deploy.sh build slave` 临时指定。直接使用 Docker Compose 构建时，请自行移除 `.env` 的旧默认行。
+
 旧版 `build` 若报 `ADMIN_PASSWORD is missing a value`，原因是它读取了包含必填运行密钥的 `compose.app.yml`，Compose 在执行构建前就校验失败。请同时更新 `deploy.sh`、`compose.app.yml` 和新增的 `compose.build.yml`，再执行 `bash deploy.sh build master`；不必为了构建而生成或补填管理员密码。
 
 旧版 `up master/slave` 若出现同一错误，将 `compose.app.yml` 中的 `ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run bash deploy.sh init first}` 更新为 `ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}` 后重试即可，无需重新构建镜像。数据库/Redis 密码及 JWT/TOTP 密钥仍需提供原有值。

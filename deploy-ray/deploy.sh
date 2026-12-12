@@ -164,6 +164,12 @@ build_apps() {
   local target=$1 master_image slave_image
   valid_apps "$target"
   [[ -f "$REPO_DIR/Dockerfile" ]] || die 'Keep deploy-ray inside the complete source checkout'
+  # Older init templates pinned the stock Go builder in .env. Let Compose's
+  # :- fallback win for those defaults, without editing .env or overriding the shell.
+  if [[ ! -v GOLANG_IMAGE && -f "$ENV_FILE" ]] &&
+      grep -Eq '^GOLANG_IMAGE=golang:1\.27\.[34]-alpine[[:space:]]*$' "$ENV_FILE"; then
+    export GOLANG_IMAGE=''
+  fi
   export RAY_GIT_COMMIT RAY_BUILD_DATE
   RAY_GIT_COMMIT=$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || printf 'ray-local')
   RAY_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -229,7 +235,7 @@ esac
 
 docker compose version >/dev/null 2>&1 || die 'Docker Compose v2.20+ is required'
 # Build never loads the runtime Compose model or validates installation secrets.
-# .env is parsed only by Compose. Never source it as shell code.
+# Leave .env interpolation to Compose. Never source it as shell code.
 if [[ $command == build ]]; then
   build_apps "${target:-all}"
   exit 0

@@ -21,6 +21,9 @@ if [[ $1 == compose && ${MOCK_COMPOSE_UNAVAILABLE:-0} == 1 ]]; then
   echo 'Compose configuration interpolation unavailable' >&2
   exit 1
 fi
+if [[ $1 == compose && "$*" == *' build '* ]]; then
+  printf 'builder=%s\n' "${GOLANG_IMAGE-unset}"
+fi
 case "$*" in
   'compose version') exit 0 ;;
   'image inspect '*) exit "${MOCK_IMAGE_MISSING:-0}" ;;
@@ -215,6 +218,31 @@ class DeploymentTests(unittest.TestCase):
     def test_missing_image_fails_without_pulling_or_starting(self):
         self.run_script("up", "master", success=False, MOCK_IMAGE_MISSING="1")
         self.assertEqual(self.mutations(), [])
+
+    def test_go_builder_matches_checkout_and_init_does_not_pin_it(self):
+        mod = (SOURCE.parent / "backend/go.mod").read_text(encoding="utf-8")
+        version = next(line.split()[1] for line in mod.splitlines() if line.startswith("go "))
+        image = f"golang:{version}-alpine"
+        dockerfile = (SOURCE.parent / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn(f"ARG GOLANG_IMAGE={image}", dockerfile.splitlines())
+        compose = (SOURCE / "compose.build.yml").read_text(encoding="utf-8")
+        self.assertIn(f"GOLANG_IMAGE: ${{GOLANG_IMAGE:-{image}}}", compose)
+        template = (SOURCE / ".env.example").read_text(encoding="utf-8")
+        self.assertNotRegex(template, r"(?m)^GOLANG_IMAGE=")
+
+    def test_build_ignores_legacy_template_pins_but_keeps_custom_overrides(self):
+        self.env.pop("GOLANG_IMAGE", None)
+        for image, expected in (("golang:1.27.3-alpine", ""), ("golang:1.27.4-alpine", ""),
+                                ("registry.example/go:custom", "unset")):
+            with self.subTest(image=image):
+                content = f"GOLANG_IMAGE={image}\n"
+                self.env_file.write_text(content, encoding="utf-8")
+                result = self.run_script("build", "slave")
+                self.assertIn(f"builder={expected}\n", result.stdout)
+                self.assertEqual(self.env_file.read_text(encoding="utf-8"), content)
+        self.env_file.write_text("GOLANG_IMAGE=golang:1.27.4-alpine\n", encoding="utf-8")
+        result = self.run_script("build", "master", GOLANG_IMAGE="registry.example/go:custom")
+        self.assertIn("builder=registry.example/go:custom", result.stdout)
 
     def test_build_all_builds_once_and_tags_without_restarting(self):
         self.run_script("build", "all")
