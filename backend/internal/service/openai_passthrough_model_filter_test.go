@@ -14,6 +14,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 // Synthetic accounts share an ordinary OpenAI group; no provider traffic is sent.
@@ -129,30 +130,61 @@ func TestOpenAIPassthroughModelFilterMixedPoolSelection(t *testing.T) {
 	}
 }
 
-func TestOpenAIPassthroughModelFilterPreservesForwardBody(t *testing.T) {
+func TestOpenAIPassthroughModelFilterRewritesOnlyModel(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	accounts := passthroughModelFilterAccounts(true, 2)
 	accounts[0].Extra["openai_passthrough_model_filter"] = true
-	accounts[0].Credentials["model_mapping"] = map[string]any{"qwen3.8-max": "must-not-rewrite"}
+	accounts[0].Credentials["model_mapping"] = map[string]any{
+		"gpt-6-sol": "gpt-6.2-sol", "gpt-6.2-sol": "another-model", "gpt-*": "fallback",
+	}
 	repo := schedulerTestOpenAIAccountRepo{accounts: accounts}
-	body := []byte(`{ "model": "qwen3.8-max", "input":"synthetic query", "tools":[{"type":"web_search"}], "stream":false }`)
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	const original = `{ "model": "gpt-6-sol", "input":"gpt-6-sol", "metadata":{"model":"gpt-6-sol"}, "tools":[{"type":"web_search"}], "stream":false }`
+	body := []byte(original)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
 		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
-		Body: io.NopCloser(strings.NewReader(`{"output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)),
+		Body: io.NopCloser(strings.NewReader(`{"model":"gpt-6.2-sol","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)),
 	}}
 	svc := &OpenAIGatewayService{accountRepo: repo, cfg: &config.Config{}, httpUpstream: upstream}
 	groupID := int64(17)
-	account, err := svc.SelectAccountForModelWithExclusions(context.Background(), &groupID, "", "qwen3.8-max", nil)
+	account, err := svc.SelectAccountForModelWithExclusions(context.Background(), &groupID, "", "gpt-6-sol", nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), account.ID)
 	result, err := svc.Forward(context.Background(), c, account, body)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotNil(t, upstream.lastReq)
-	require.Equal(t, body, upstream.lastBody, "whitelist filtering must not activate model rewriting")
+	require.Equal(t, original, string(body))
+	require.Equal(t, strings.Replace(original, "gpt-6-sol", "gpt-6.2-sol", 1), string(upstream.lastBody))
+	require.Equal(t, "gpt-6-sol", result.Model)
+	require.Equal(t, result.Model, gjson.GetBytes(recorder.Body.Bytes(), "model").String())
+	require.Equal(t, "gpt-6.2-sol", result.UpstreamModel)
+	require.Equal(t, result.UpstreamModel, c.GetString(OpsUpstreamModelKey))
+	require.Equal(t, result.UpstreamModel, canonicalOpenAIAccountSchedulingModel(account, result.Model))
 	require.Equal(t, "https://bailian.example/v1/responses", upstream.lastReq.URL.String())
+}
+
+func TestOpenAIPassthroughModelFilterMappingPriority(t *testing.T) {
+	account := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		Extra: map[string]any{"openai_passthrough": true, "openai_passthrough_model_filter": true},
+		Credentials: map[string]any{
+			"model_mapping":         map[string]any{"gpt-*": "general", "gpt-6-*": "specific", "same": "same", "blank": " "},
+			"compact_model_mapping": map[string]any{"gpt-6-sol": "compact", "gpt-6-luna": "gpt-6-luna"},
+		},
+	}
+	for _, tc := range []struct {
+		model   string
+		compact bool
+		want    string
+	}{
+		{"gpt-6-sol", false, "specific"}, {"gpt-6-sol", true, "compact"},
+		{"gpt-6-luna", true, "gpt-6-luna"}, {"gpt-other", true, "general"},
+		{"same", false, "same"}, {"blank", false, "blank"}, {"unknown", false, "unknown"},
+	} {
+		require.Equal(t, tc.want, resolveOpenAIAccountUpstreamModelForRequest(account, tc.model, tc.compact), tc.model)
+	}
 }
 
 func TestOpenAIPassthroughModelFilterGroupCatalog(t *testing.T) {

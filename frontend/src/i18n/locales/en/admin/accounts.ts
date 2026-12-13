@@ -714,10 +714,10 @@ export default {
           probabilityPercentInvalid: 'The trigger probability must be an integer from 1 to 100.',
           probabilityTotalInvalid: 'Trigger probabilities must not add up to more than 100%.'
         },
-        oauthPassthrough: 'Auto passthrough (auth only)',
+        oauthPassthrough: 'Auto passthrough',
         oauthPassthroughDesc:
-          'When enabled, this OpenAI account uses automatic passthrough: the gateway forwards request/response as-is and only swaps auth, while keeping billing/concurrency/audit and necessary safety filtering.',
-        passthroughModelFilter: 'Filter passthrough accounts by model',
+          'Forward requests and responses with upstream authentication, billing, concurrency controls, auditing and safety filters. Ordinary account model mappings are ignored by default.',
+        passthroughModelFilter: 'Filter and map models during passthrough',
         syncRequestMode: 'Synchronous request policy',
         syncRequestModeOptions: {
           allow: 'Allow synchronous requests',
@@ -725,7 +725,7 @@ export default {
           only: 'Only synchronous requests',
         },
         passthroughModelFilterDesc:
-          'Use the account model whitelist and mapping source names to select this account. Mapping targets do not rename passthrough requests. An empty list allows all models. Disabled by default.',
+          'Select accounts by allowed models and mapping source names. Matching HTTP and WebSocket passthrough requests rewrite only the model name. An empty list allows all models. Compact rules take priority.',
         flattenNamespaces: 'Flatten Codex namespace tools (compatibility)',
         flattenNamespacesDesc:
           'Disabled by default: Codex namespace tool declarations are forwarded as-is on /responses, which is what the ChatGPT Codex backend expects. Enable only when this OAuth account is routed to a relay that rejects namespace tools — flattening renames them to namespace__tool, which breaks models that address collaboration tools as functions.<namespace>.<tool>. Compaction requests always flatten regardless of this switch.',
@@ -762,7 +762,7 @@ export default {
         apiKeyResponsesWebsocketsV2Desc:
           'Only applies to OpenAI API Key. This account can use OpenAI WebSocket Mode only when enabled.',
         responsesWebsocketsV2PassthroughHint:
-          'Automatic passthrough is currently enabled: it only affects HTTP passthrough and does not disable WS mode.',
+          'Auto passthrough does not change the WS mode. WS passthrough also uses account model filtering and mapping when enabled.',
         responsesMode: 'Responses API support',
         responsesModeDesc:
           'Only applies to the OpenAI API Key text forwarding path. Auto follows probe results; force modes override probing.',
@@ -846,7 +846,7 @@ export default {
         testMode: 'Test mode',
         testModeDefault: 'Default request',
         testModeCompact: 'Compact probe',
-        modelRestrictionDisabledByPassthrough: 'Automatic passthrough ignores model restrictions by default. Enable "Filter passthrough accounts by model" to use them for account selection only.',
+        modelRestrictionDisabledByPassthrough: 'Auto passthrough ignores account model restrictions and ordinary mappings by default. Enable "Filter and map models during passthrough" to apply them.',
       },
       grok: {
         baseUrlHint: 'Grok OAuth accounts forward to the official xAI API base URL.',

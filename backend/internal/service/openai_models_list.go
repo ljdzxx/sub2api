@@ -223,7 +223,7 @@ func projectAccountModelAliases(body []byte, account *Account, group *Group, cod
 		}
 	}
 	aliases := make([]string, 0, len(account.GetModelMapping()))
-	if !account.IsOpenAIPassthroughEnabled() {
+	if !passthrough || account.IsOpenAIPassthroughModelFilterEnabled() {
 		for alias := range account.GetModelMapping() {
 			aliases = append(aliases, alias)
 		}
@@ -247,13 +247,10 @@ func projectAccountModelAliases(body []byte, account *Account, group *Group, cod
 			continue
 		}
 		target, matched := account.ResolveMappedModel(id)
-		if routes != nil {
+		if routes != nil || passthrough {
 			channelTarget := routes.target(id)
 			matched = account.IsModelSupported(channelTarget)
 			target = resolveOpenAIAccountUpstreamModelForRequest(account, channelTarget, false)
-		} else if passthrough {
-			// Filtering changes eligibility, never the upstream/public model name.
-			target, matched = id, account.IsModelSupported(id)
 		}
 		raw, available := byID[strings.TrimSpace(target)]
 		if !matched || !available {

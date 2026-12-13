@@ -505,6 +505,40 @@ func requirePassthroughUpstreamWrite(t *testing.T, upstream *stagedPassthroughCo
 	}
 }
 
+func TestPassthroughLifecycle_MapsModelsAcrossSessionUpdates(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	upstream := newStagedPassthroughConn()
+	account := passthroughLifecycleAccount()
+	account.Extra["openai_passthrough"] = true
+	account.Extra["openai_passthrough_model_filter"] = true
+	account.Credentials["model_mapping"] = map[string]any{
+		"gpt-6-sol": "gpt-6.2-sol", "other": "gpt-6.1-sol", "gpt-6.1-sol": "wrong-second-hop",
+	}
+	server, _ := startPassthroughLifecycleServer(t, ctx, newPassthroughLifecycleService(passthroughLifecycleConfig(), upstream), account)
+	defer server.Close()
+	client := dialPassthroughLifecycleClientWithPayload(t, server, `{"type":"response.create","model":"gpt-6-sol"}`)
+	defer client.CloseNow()
+	first := requirePassthroughUpstreamWrite(t, upstream, 3*time.Second)
+	require.Equal(t, "gpt-6.2-sol", gjson.GetBytes(first, "model").String())
+	upstream.Send(`{"type":"response.completed","response":{"id":"resp_first","model":"gpt-6.2-sol","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	event, err := readPassthroughLifecycleFrame(t, client, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "gpt-6-sol", gjson.GetBytes(event, "response.model").String())
+
+	require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"session.update","session":{"model":"other","voice":"alloy"}}`)))
+	update := requirePassthroughUpstreamWrite(t, upstream, 3*time.Second)
+	require.JSONEq(t, `{"type":"session.update","session":{"model":"gpt-6.1-sol","voice":"alloy"}}`, string(update))
+	require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(`{"type":"response.create"}`)))
+	followup := requirePassthroughUpstreamWrite(t, upstream, 3*time.Second)
+	require.Equal(t, "gpt-6.1-sol", gjson.GetBytes(followup, "model").String())
+	upstream.Send(`{"type":"response.completed","response":{"id":"resp_second","model":"gpt-6.1-sol","usage":{"input_tokens":1,"output_tokens":1}}}`)
+	event, err = readPassthroughLifecycleFrame(t, client, 3*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "other", gjson.GetBytes(event, "response.model").String())
+}
+
 func TestPassthroughLifecycle_ResponsesLiteFirstFramePinsParallelToolCalls(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	controlCtx, cancelControl := context.WithCancelCause(context.Background())

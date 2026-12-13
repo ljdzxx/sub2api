@@ -215,10 +215,10 @@ func TestProjectAccountModelsPassthroughFilterKeepsSourceNames(t *testing.T) {
 			account := newCodexModelsAPIKeyTestAccount("https://models.example/v1")
 			account.Extra = map[string]any{"openai_passthrough": true, "openai_passthrough_model_filter": true}
 			account.Credentials["model_mapping"] = map[string]any{
-				"qwen3.8-max": "must-not-rewrite", "qwen3.8-*": "also-not-a-model", "absent-alias": "gpt-6.1-sol",
+				"qwen3.8-max": "qwen3.8-max", "qwen3.8-*": "missing", "gpt-6-sol": "gpt-6.1-sol",
 			}
 			body := `{"object":"list","data":[{"id":"qwen3.8-max","display_name":"Qwen Max"},{"id":"qwen3.8-plus"},{"id":"gpt-6.1-sol"}]}`
-			want := `{"object":"list","data":[{"id":"qwen3.8-max","display_name":"Qwen Max"},{"id":"qwen3.8-plus"}]}`
+			want := `{"object":"list","data":[{"id":"qwen3.8-max","display_name":"Qwen Max"},{"id":"gpt-6-sol","display_name":"gpt-6-sol"}]}`
 			if codex {
 				body = strings.NewReplacer(`"data"`, `"models"`, `"id"`, `"slug"`).Replace(body)
 				want = strings.NewReplacer(`"data"`, `"models"`, `"id"`, `"slug"`).Replace(want)

@@ -218,7 +218,7 @@ func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, accou
 	// Add locally supported image choices only to the OAuth test picker; keep the
 	// shared upstream catalog and API-key discovery authoritative.
 	if account != nil && account.IsOpenAIOAuthLike() {
-		passthrough := account.IsOpenAIPassthroughEnabled()
+		passthrough := account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled()
 		seen := make(map[string]bool, len(payload.Data))
 		for _, model := range payload.Data {
 			seen[model.ID] = true
@@ -238,7 +238,6 @@ func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, accou
 		// Judging by the target rather than the public name keeps a lookalike name
 		// (for example an alias spelled "gpt-image-*" that maps to a text model)
 		// from being synthesized into the picker.
-		// Passthrough keeps native image names without applying mapping targets.
 		for publicID := range account.GetModelMapping() {
 			if strings.Contains(publicID, "*") || seen[publicID] {
 				continue

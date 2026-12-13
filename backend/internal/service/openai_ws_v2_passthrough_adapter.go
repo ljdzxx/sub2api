@@ -18,6 +18,7 @@ import (
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 type openAIWSClientFrameConn struct {
@@ -91,18 +92,11 @@ func (c *openAIWSPolicyEnforcingFrameConn) Close() error {
 	return c.inner.Close()
 }
 
-// openAIWSPassthroughPolicyModelForFrame returns the model actually forwarded
-// by a passthrough WS frame. Passthrough only replaces authentication, so an
-// account's ordinary model_mapping and Codex aliases must not rewrite it.
 func openAIWSPassthroughPolicyModelForFrame(account *Account, payload []byte) string {
-	if account == nil || len(payload) == 0 {
+	if account == nil {
 		return ""
 	}
-	original := strings.TrimSpace(gjson.GetBytes(payload, "model").String())
-	if original == "" {
-		return ""
-	}
-	return original
+	return resolveOpenAIPassthroughModel(account, gjson.GetBytes(payload, "model").String())
 }
 
 // openAIWSPassthroughPolicyModelFromSessionFrame returns the upstream model
@@ -123,18 +117,10 @@ func openAIWSPassthroughPolicyModelForFrame(account *Account, payload []byte) st
 // the per-frame resolver returns "" and the stale capturedSessionModel falls
 // back to gpt-4o — defeating the gpt-5.5 fast-policy filter.
 func openAIWSPassthroughPolicyModelFromSessionFrame(account *Account, payload []byte) string {
-	if account == nil || len(payload) == 0 {
+	if account == nil {
 		return ""
 	}
-	frameType := strings.TrimSpace(gjson.GetBytes(payload, "type").String())
-	if frameType != "session.update" {
-		return ""
-	}
-	original := strings.TrimSpace(gjson.GetBytes(payload, "session.model").String())
-	if original == "" {
-		return ""
-	}
-	return original
+	return resolveOpenAIPassthroughModel(account, openAIWSPassthroughRequestModelFromSessionFrame(payload))
 }
 
 type openAIWSPassthroughUsageMeta struct {
@@ -1109,10 +1095,19 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			// → 不带 model 的 response.create fallback 到 gpt-4o" 的
 			// 绕过路径。这里只看 session.update 事件中的 session.model
 			// 字段，response.create 自己的 model 仍然由其本帧字段决定。
-			if updated := openAIWSPassthroughPolicyModelFromSessionFrame(account, payload); updated != "" {
-				capturedSessionModel = updated
+			if eventType == "session.update" {
+				usageMeta.updateSessionRequestModel(payload)
+				if updated := openAIWSPassthroughPolicyModelFromSessionFrame(account, payload); updated != "" {
+					if updated != usageMeta.sessionRequestModel {
+						next, err := sjson.SetBytes(payload, "session.model", updated)
+						if err != nil {
+							return payload, nil, fmt.Errorf("set passthrough session model: %w", err)
+						}
+						payload = next
+					}
+					capturedSessionModel = updated
+				}
 			}
-			usageMeta.updateSessionRequestModel(payload)
 			if requestModelForThisFrame == "" {
 				requestModelForThisFrame = usageMeta.requestModelForFrame(payload)
 			}

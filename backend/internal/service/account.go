@@ -1059,7 +1059,6 @@ func (a *Account) IsModelSupported(requestedModel string) bool {
 }
 
 func (a *Account) isModelMappingSupported(requestedModel string) bool {
-	// 透传模式仅替换认证、模型语义交由上游决定，因此除下面 OAuth 的异族厂商模型外放行所有模型。
 	// 该短路必须在 model_mapping 判定之前：账号从"白名单模式"切换到透传后，
 	// credentials 里常残留旧的非空 model_mapping，若不在此放行，透传账号会被
 	// model_mapping 白名单错误排除出候选集，导致 no available accounts / 404（issue #4936）。
@@ -1067,14 +1066,12 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 		// OAuth 与 Setup Token 透传的出口恒为 chatgpt.com/backend-api/codex（见
 		// buildUpstreamRequestOpenAIPassthrough），异族厂商模型在那里必然是不可重试的 400，
 		// 因此透传也要在调度阶段跳过它们；API Key 透传的上游由 base_url 决定，不受此限。
-		if a.IsOpenAIOAuthLike() && !isOpenAIOAuthServableModel(requestedModel) {
+		if a.IsOpenAIOAuthLike() && !isOpenAIOAuthServableModel(resolveOpenAIPassthroughModel(a, requestedModel)) {
 			return false
 		}
 		if !a.IsOpenAIPassthroughModelFilterEnabled() {
 			return true
 		}
-		// Explicit opt-in filters candidates by source keys only. Forward still
-		// ignores mapping targets and preserves the passthrough request body.
 		mapping := a.GetModelMapping()
 		return len(mapping) == 0 || mappingSupportsRequestedModel(mapping, strings.TrimSpace(requestedModel))
 	}

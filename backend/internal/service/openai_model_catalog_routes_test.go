@@ -178,13 +178,13 @@ func TestChannelCatalogPassthroughFilterUsesChannelTarget(t *testing.T) {
 	}
 	channels.cache.Store(populateChannelCache([]Channel{channel}, map[int64]string{group.ID: PlatformOpenAI}))
 	account.Extra = map[string]any{"openai_passthrough": true, "openai_passthrough_model_filter": true}
-	account.Credentials["model_mapping"] = map[string]any{"gpt-6-luna": "must-not-rewrite"}
+	account.Credentials["model_mapping"] = map[string]any{"gpt-6-luna": "upstream-model"}
 	routes := loadOpenAIModelCatalogRoutes(context.Background(), channels, group)
 	require.Equal(t, []string{"allowed-public"}, routes.modelIDs([]Account{account}, group))
 	for _, codex := range []bool{false, true} {
-		body := []byte(`{"data":[{"id":"gpt-6-luna","custom":42},{"id":"other-model"}]}`)
+		body := []byte(`{"data":[{"id":"upstream-model","custom":42},{"id":"other-model"}]}`)
 		if codex {
-			body = []byte(`{"models":[{"slug":"gpt-6-luna","custom":42},{"slug":"other-model"}]}`)
+			body = []byte(`{"models":[{"slug":"upstream-model","custom":42},{"slug":"other-model"}]}`)
 		}
 		projected, err := projectAccountModelsBody(body, &account, group, codex, routes)
 		require.NoError(t, err)
@@ -193,7 +193,7 @@ func TestChannelCatalogPassthroughFilterUsesChannelTarget(t *testing.T) {
 	}
 	group.ModelAllowlist.Enabled = false
 	account.Credentials["model_mapping"] = map[string]any{
-		"gpt-6-luna": "must-not-rewrite", "qwen3.8-max": "also-must-not-rewrite",
+		"gpt-6-luna": "upstream-model", "qwen3.8-max": "another-model",
 	}
 	require.ElementsMatch(t, []string{"allowed-public", "gpt-6-luna", "qwen3.8-max"}, routes.modelIDs([]Account{account}, group),
 		"filtered passthrough accounts must contribute configured names even without a channel alias")

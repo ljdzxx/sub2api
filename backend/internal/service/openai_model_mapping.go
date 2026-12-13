@@ -2,6 +2,17 @@ package service
 
 import "strings"
 
+func resolveOpenAIPassthroughModel(account *Account, model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" || !account.IsOpenAIPassthroughModelFilterEnabled() {
+		return model
+	}
+	if mapped := strings.TrimSpace(account.GetMappedModel(model)); mapped != "" {
+		return mapped
+	}
+	return model
+}
+
 // resolveOpenAIForwardModel 解析 OpenAI 兼容转发使用的模型。
 // messagesDispatchMappedModel 是调用方已为 /v1/messages 解析的显式调度结果；
 // 普通 OpenAI 请求必须传空，避免将分组配置作为通用模型兜底。

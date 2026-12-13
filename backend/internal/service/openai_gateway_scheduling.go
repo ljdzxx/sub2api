@@ -922,22 +922,6 @@ func resolveOpenAIAccountUpstreamModelForRequest(account *Account, requestedMode
 		return normalizeOpenAIModelForUpstream(account, upstreamModel)
 	}
 
-	// Passthrough accounts only replace authentication. Their Forward path
-	// keeps the channel-mapped model in the request body and does not apply the
-	// account's normal model_mapping. Legacy /responses/compact is the one
-	// exception: forwardOpenAIPassthrough applies compact_model_mapping
-	// directly to that channel-mapped model.
-	if account != nil && account.IsOpenAIPassthroughEnabled() {
-		upstreamModel := strings.TrimSpace(requestedModel)
-		if upstreamModel == "" {
-			return ""
-		}
-		if requireCompact {
-			return resolveOpenAICompactForwardModel(account, upstreamModel)
-		}
-		return upstreamModel
-	}
-
 	// Compact mappings are keyed by the client-visible model. Prefer an exact
 	// compact rule before ordinary account mapping; otherwise a normal alias can
 	// hide the compact-specific rule and make scheduling disagree with Forward.
@@ -949,6 +933,9 @@ func resolveOpenAIAccountUpstreamModelForRequest(account *Account, requestedMode
 		}
 	}
 
+	if account.IsOpenAIPassthroughEnabled() {
+		return resolveOpenAIPassthroughModel(account, requestedModel)
+	}
 	upstreamModel := resolveOpenAIForwardModel(account, requestedModel, "")
 	if upstreamModel == "" {
 		return ""

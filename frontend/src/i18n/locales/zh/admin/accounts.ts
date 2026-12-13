@@ -844,10 +844,10 @@ export default {
           probabilityPercentInvalid: '触发概率必须是 1 到 100 的整数。',
           probabilityTotalInvalid: '所有规则的触发概率之和不得超过 100%。'
         },
-        oauthPassthrough: '自动透传（仅替换认证）',
+        oauthPassthrough: '自动透传',
         oauthPassthroughDesc:
-          '开启后，该 OpenAI 账号将自动透传请求与响应，仅替换认证并保留计费/并发/审计及必要安全过滤；如遇兼容性问题可随时关闭回滚。',
-        passthroughModelFilter: '透传时按账号模型筛选',
+          '透传请求与响应，替换认证并保留计费、并发控制、审计和必要的安全过滤。默认不应用账号的普通模型映射。',
+        passthroughModelFilter: '透传时按账号模型筛选并映射',
         syncRequestMode: '同步请求策略',
         syncRequestModeOptions: {
           allow: '允许同步请求',
@@ -855,7 +855,7 @@ export default {
           only: '仅允许同步请求',
         },
         passthroughModelFilterDesc:
-          '使用账号模型白名单与映射的来源模型名筛选候选账号，映射目标不会改写透传请求的模型名。列表为空时允许所有模型。默认关闭。',
+          '按白名单和映射来源筛选账号。HTTP 和 WebSocket 透传命中映射时，只将模型名改为目标模型。列表为空时允许所有模型。Compact 专用规则优先。',
         flattenNamespaces: '摊平 Codex namespace 工具（兼容）',
         flattenNamespacesDesc:
           '默认关闭：/responses 上的 namespace 工具声明原样转发，这正是 ChatGPT Codex 后端期望的形态。仅当该 OAuth 账号指向不认识 namespace 的兼容上游时才开启——摊平会把工具改名为 namespace__tool，使按 functions.<命名空间>.<工具> 寻址的模型（如 gpt-5.6 多智能体）无法调用。压缩（compact）请求不受该开关影响，始终摊平。',
@@ -887,7 +887,7 @@ export default {
         apiKeyResponsesWebsocketsV2: 'API Key WebSocket Mode',
         apiKeyResponsesWebsocketsV2Desc:
           '仅对 OpenAI API Key 生效。开启后该账号才允许使用 OpenAI WebSocket Mode 协议。',
-        responsesWebsocketsV2PassthroughHint: '当前已开启自动透传：仅影响 HTTP 透传链路，不影响 WS mode。',
+        responsesWebsocketsV2PassthroughHint: '自动透传不改变 WS 模式。选择 WS 透传时也会应用已启用的账号模型筛选和映射。',
         responsesMode: 'Responses API 支持',
         responsesModeDesc:
           '仅对 OpenAI API Key 的文本转发链路生效。自动跟随探测结果，强制模式会覆盖自动探测。',
@@ -966,7 +966,7 @@ export default {
         testMode: '测试模式',
         testModeDefault: '常规请求',
         testModeCompact: 'Compact 探测',
-        modelRestrictionDisabledByPassthrough: '自动透传默认忽略模型限制；开启“透传时按账号模型筛选”后，模型限制仅用于筛选候选账号。',
+        modelRestrictionDisabledByPassthrough: '自动透传默认忽略账号模型限制和普通映射。开启“透传时按账号模型筛选并映射”后生效。',
       },
       grok: {
         baseUrlHint: 'Grok OAuth 账号会转发到官方 xAI API Base URL。',
