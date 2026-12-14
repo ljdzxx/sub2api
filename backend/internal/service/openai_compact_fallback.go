@@ -49,9 +49,8 @@ func isExplicitOpenAICompactRequest(c *gin.Context, body []byte) bool {
 	return isOpenAIResponsesCompactPath(c) || HasCompactionTriggerInInput(body)
 }
 
-// resolveOpenAICompactFallbackModel prefers the account's compact-only rule
-// for the client-visible model. The process-wide fallback is used only when
-// that account has no matching compact rule.
+// Native compaction starts on the ordinary Responses model, so an account's
+// compact-only rule is still available as its first retry target.
 func (s *OpenAIGatewayService) resolveOpenAICompactFallbackModel(account *Account, requestedModel string) string {
 	requestedModel = strings.TrimSpace(requestedModel)
 	if account != nil {
@@ -64,6 +63,10 @@ func (s *OpenAIGatewayService) resolveOpenAICompactFallbackModel(account *Accoun
 			}
 		}
 	}
+	return s.resolveGlobalOpenAICompactFallbackModel(account)
+}
+
+func (s *OpenAIGatewayService) resolveGlobalOpenAICompactFallbackModel(account *Account) string {
 	if s == nil || s.cfg == nil {
 		return ""
 	}
@@ -79,10 +82,16 @@ func (s *OpenAIGatewayService) resolveOpenAICompactFallbackModel(account *Accoun
 }
 
 func isOpenAICompactModelFailure(statusCode int, upstreamMsg string, upstreamBody []byte) bool {
-	if isOpenAIContextWindowError(upstreamMsg, upstreamBody) {
-		return true
-	}
-	if statusCode != http.StatusBadRequest && statusCode != http.StatusNotFound {
+	// An auth, rate-limit or gateway failure must not switch models, even if
+	// the upstream echoes a previous context error in its response.
+	switch statusCode {
+	case http.StatusBadRequest, http.StatusNotFound:
+		if isOpenAIContextWindowError(upstreamMsg, upstreamBody) {
+			return true
+		}
+	case http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return isOpenAIContextWindowError(upstreamMsg, upstreamBody)
+	default:
 		return false
 	}
 
@@ -103,21 +112,7 @@ func isOpenAICompactModelFailure(statusCode int, upstreamMsg string, upstreamBod
 			return true
 		}
 	}
-	// Some compact providers return only a failed response shell. It is safe to
-	// retry that shape for an explicit compact request, but a populated error is
-	// left untouched so business and policy failures keep their original wire.
-	if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(upstreamBody, "response.status").String()), "failed") ||
-		strings.EqualFold(strings.TrimSpace(gjson.GetBytes(upstreamBody, "status").String()), "failed") {
-		for _, path := range []string{
-			"error.message", "error.code", "error.type",
-			"response.error.message", "response.error.code", "response.error.type",
-		} {
-			if strings.TrimSpace(gjson.GetBytes(upstreamBody, path).String()) != "" {
-				return false
-			}
-		}
-		return strings.TrimSpace(upstreamMsg) == ""
-	}
+	// A bare response.failed does not establish a model or context problem.
 	return false
 }
 
@@ -256,7 +251,13 @@ func (s *OpenAIGatewayService) prepareOpenAICompactFallbackRetry(
 		!isOpenAICompactModelFailure(statusCode, upstreamMsg, upstreamBody) {
 		return currentBody, "", false
 	}
-	fallbackModel := s.resolveOpenAICompactFallbackModel(account, requestedModel)
+	var fallbackModel string
+	if isOpenAIResponsesCompactPath(c) {
+		// Legacy /compact already applied any account compact mapping on the first attempt.
+		fallbackModel = s.resolveGlobalOpenAICompactFallbackModel(account)
+	} else {
+		fallbackModel = s.resolveOpenAICompactFallbackModel(account, requestedModel)
+	}
 	currentModel := strings.TrimSpace(gjson.GetBytes(currentBody, "model").String())
 	if fallbackModel == "" || strings.EqualFold(fallbackModel, currentModel) {
 		return currentBody, "", false

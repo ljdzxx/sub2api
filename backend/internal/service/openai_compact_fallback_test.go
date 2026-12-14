@@ -73,34 +73,76 @@ func TestResolveOpenAICompactFallbackModelPrefersAccountMapping(t *testing.T) {
 	require.Equal(t, "global-compact", svc.resolveOpenAICompactFallbackModel(account, "unmapped-model"))
 }
 
-func TestOpenAIGatewayForwardUsesGlobalCompactModelOnInitialLegacyRequest(t *testing.T) {
+func TestOpenAIGatewayForwardLegacyCompactModelSelection(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	body := []byte(`{"model":"gpt-5.5","stream":false,"instructions":"compact-test","input":[]}`)
-	c := newOpenAICompactFallbackTestContext(t, "/v1/responses/compact")
-	c.Request.Body = io.NopCloser(bytes.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
-	upstream := &httpUpstreamRecorder{resp: &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"application/json"}},
-		Body:       io.NopCloser(strings.NewReader(`{"id":"resp_compact","status":"completed","model":"global-compact","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)),
-	}}
-	svc := &OpenAIGatewayService{
-		cfg:          &config.Config{Gateway: config.GatewayConfig{OpenAICompactModel: "global-compact"}},
-		httpUpstream: upstream,
+	// The handler has already applied the channel mapping gpt-5.5 -> gpt-5.6-sol.
+	const channelModel, globalModel = "gpt-5.6-sol", "gpt-6.1-sol"
+	for _, passthrough := range []bool{false, true} {
+		for _, tc := range []struct {
+			name, accountModel, compactModel string
+			status                           int
+			errorBody                        string
+			wantModels                       []string
+		}{
+			{name: "channel", wantModels: []string{channelModel}},
+			{name: "account", accountModel: "gpt-6-sol", wantModels: []string{"gpt-6-sol"}},
+			{name: "model unavailable", status: http.StatusNotFound,
+				errorBody:  `{"error":{"code":"model_not_found","message":"model not found"}}`,
+				wantModels: []string{channelModel, globalModel}},
+			{name: "compact override then context limit", accountModel: "gpt-6-sol", compactModel: "gpt-5.4", status: http.StatusBadRequest,
+				errorBody:  `{"error":{"code":"context_length_exceeded","message":"maximum context length exceeded"}}`,
+				wantModels: []string{"gpt-5.4", globalModel}},
+			{name: "gateway failure", status: http.StatusBadGateway,
+				errorBody: `{"error":{"message":"Bad gateway"}}`, wantModels: []string{channelModel}},
+		} {
+			t.Run("passthrough="+strconv.FormatBool(passthrough)+"/"+tc.name, func(t *testing.T) {
+				body := []byte(`{"model":"gpt-5.6-sol","stream":false,"instructions":"compact-test","input":[]}`)
+				c := newOpenAICompactFallbackTestContext(t, "/v1/responses/compact")
+				c.Request.Body = io.NopCloser(bytes.NewReader(body))
+				c.Request.Header.Set("Content-Type", "application/json")
+				account := &Account{
+					ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1,
+					Credentials: map[string]any{"api_key": "test-key"},
+					Extra:       map[string]any{"openai_passthrough": passthrough, "openai_passthrough_model_filter": true},
+				}
+				if tc.accountModel != "" {
+					account.Credentials["model_mapping"] = map[string]any{channelModel: tc.accountModel}
+				}
+				if tc.compactModel != "" {
+					account.Credentials["compact_model_mapping"] = map[string]any{channelModel: tc.compactModel}
+				}
+				response := func(status int, payload string) *http.Response {
+					return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(payload))}
+				}
+				upstream := &httpUpstreamRecorder{resp: response(http.StatusOK, `{"id":"resp_compact","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)}
+				if tc.status != 0 {
+					upstream.responses = []*http.Response{response(tc.status, tc.errorBody)}
+				}
+				svc := &OpenAIGatewayService{
+					cfg:          &config.Config{Gateway: config.GatewayConfig{OpenAICompactModel: globalModel}},
+					httpUpstream: upstream,
+				}
+				result, err := svc.Forward(context.Background(), c, account, body)
+				require.Len(t, upstream.bodies, len(tc.wantModels))
+				for i, want := range tc.wantModels {
+					require.Equal(t, want, gjson.GetBytes(upstream.bodies[i], "model").String())
+					require.Contains(t, upstream.requests[i].URL.Path, "/responses/compact")
+				}
+				last := tc.wantModels[len(tc.wantModels)-1]
+				require.Equal(t, last, c.GetString(OpsUpstreamModelKey))
+				if tc.status == http.StatusBadGateway {
+					require.Error(t, err)
+					return
+				}
+				require.NoError(t, err)
+				require.NotNil(t, result)
+				require.Equal(t, channelModel, result.Model)
+				if last != channelModel {
+					require.Equal(t, last, result.UpstreamModel)
+				}
+			})
+		}
 	}
-	account := &Account{
-		ID: 1, Name: "openai-oauth", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Concurrency: 1,
-		Credentials: map[string]any{"access_token": "oauth-token", "chatgpt_account_id": "chatgpt-account"},
-		Status:      StatusActive, Schedulable: true,
-	}
-
-	result, err := svc.Forward(context.Background(), c, account, body)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.Len(t, upstream.bodies, 1)
-	require.Equal(t, "global-compact", gjson.GetBytes(upstream.bodies[0], "model").String())
-	require.Contains(t, upstream.requests[0].URL.Path, "/compact")
 }
 
 func TestPrepareOpenAICompactFallbackRetryLegacyPathAndSingleAttemptGuard(t *testing.T) {
@@ -108,7 +150,7 @@ func TestPrepareOpenAICompactFallbackRetryLegacyPathAndSingleAttemptGuard(t *tes
 	svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{OpenAICompactModel: "gpt-5.4"}}}
 	c := newOpenAICompactFallbackTestContext(t, "/v1/responses/compact")
 	body := []byte(`{"model":"gpt-5.5","input":[]}`)
-	errorBody := []byte(`{"response":{"status":"failed","error":null}}`)
+	errorBody := []byte(`{"response":{"status":"failed","error":{"code":"unsupported_model"}}}`)
 
 	retryBody, fallbackModel, retry := svc.prepareOpenAICompactFallbackRetry(
 		c, nil, "gpt-5.5", body, http.StatusBadRequest, "", errorBody, false,
@@ -139,6 +181,15 @@ func TestPrepareOpenAICompactFallbackRetryDoesNotHideSpecificBusinessFailure(t *
 	require.False(t, retry)
 	require.Empty(t, fallbackModel)
 	require.Equal(t, body, retryBody)
+}
+
+func TestOpenAICompactFallbackRequiresSpecificFailure(t *testing.T) {
+	contextError := []byte(`{"error":{"code":"context_length_exceeded"}}`)
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusBadGateway} {
+		require.False(t, isOpenAICompactModelFailure(status, "", contextError), "status %d", status)
+	}
+	require.True(t, isOpenAICompactModelFailure(http.StatusRequestEntityTooLarge, "", contextError))
+	require.False(t, isOpenAICompactModelFailure(http.StatusBadRequest, "", []byte(`{"response":{"status":"failed","error":null}}`)))
 }
 
 func TestIsOpenAICompactModelFailureRequiresExplicitModelAvailabilityMessage(t *testing.T) {

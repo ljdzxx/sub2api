@@ -88,10 +88,11 @@
 
   ### 5. 模型映射和失败重试
 
-  compact 请求优先使用账号的 compact_model_mapping；没有匹配项时使用全局 gateway.openai_compact_model，默认值是 gpt-
-  5.4，见 backend/internal/service/openai_compact_fallback.go:52 和 backend/internal/config/config.go:2373。
+  `/responses/compact` 首次请求先应用渠道映射，再优先匹配账号的 `compact_model_mapping`；未命中时沿用该账号普通请求的映射规则。透传账号也遵循这一顺序。例如渠道把 `gpt-5.5` 映射为 `gpt-5.6-sol`，账号没有进一步改写时，首次就发送 `gpt-5.6-sol`。
 
-  遇到模型不存在、不支持、上下文窗口等错误时，会在同一账号上用 fallback 模型重试一次，然后再进入账号 failover。
+  `gateway.openai_compact_model`（环境变量 `GATEWAY_OPENAI_COMPACT_MODEL`）不参与首次选模。只有遇到模型不可用、上下文超限等特定压缩错误，且尚未向下游输出时，才会在同一账号上用全局兜底模型重试一次。目标为空、与当前模型相同或已对该账号退役时不换模型。普通 502、限流和权限错误不触发换模型重试。
+
+  原生 v2 压缩首次走普通 `/responses` 的选模逻辑，符合重试条件时仍优先使用账号的压缩映射，未匹配才使用全局兜底模型。
 
   ### 6. 响应也会被处理
 

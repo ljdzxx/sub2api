@@ -1127,8 +1127,8 @@ type GatewayConfig struct {
 	// OpenAIPassthroughAllowTimeoutHeaders: OpenAI 透传模式是否放行客户端超时头
 	// 关闭（默认）可避免 x-stainless-timeout 等头导致上游提前断流。
 	OpenAIPassthroughAllowTimeoutHeaders bool `mapstructure:"openai_passthrough_allow_timeout_headers"`
-	// OpenAICompactModel: /responses/compact 上游使用的模型。
-	// compact 端点支持模型滞后于普通 /responses 时，可用该配置降级规避上游错误。
+	// OpenAICompactModel: 显式压缩遇到模型不可用、上下文超限等错误时的重试模型。
+	// 不参与首次选模；/responses/compact 首次按渠道和账号映射转发。
 	OpenAICompactModel string `mapstructure:"openai_compact_model"`
 	// OpenAIWS: OpenAI Responses WebSocket 配置（默认开启，可按需回滚到 HTTP）
 	OpenAIWS GatewayOpenAIWSConfig `mapstructure:"openai_ws"`

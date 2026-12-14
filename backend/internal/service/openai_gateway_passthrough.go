@@ -138,13 +138,8 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
 	requestedModel := reqModel
-	forwardModel := ""
-	if isOpenAIResponsesCompactPath(c) {
-		forwardModel = s.resolveOpenAICompactFallbackModel(account, reqModel)
-	}
-	if forwardModel == "" {
-		forwardModel = resolveOpenAIPassthroughModel(account, reqModel)
-	}
+	// Use the scheduler's mapping chain on the first attempt, including compact-only rules.
+	forwardModel := resolveOpenAIAccountUpstreamModelForRequest(account, reqModel, isOpenAIResponsesCompactPath(c))
 	upstreamPassthroughModel := ""
 	if forwardModel != "" && forwardModel != strings.TrimSpace(reqModel) {
 		nextBody, setErr := sjson.SetBytes(body, "model", forwardModel)

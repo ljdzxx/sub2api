@@ -47,11 +47,6 @@ func (s *OpenAIGatewayService) forward(ctx context.Context, c *gin.Context, acco
 		requested := gjson.GetBytes(body, "model").String()
 		compact := isOpenAIResponsesCompactPath(c) && !shouldForwardOpenAIResponsesViaRawChatCompletions(account)
 		model := resolveOpenAIAccountUpstreamModelForRequest(account, requested, compact)
-		if compact {
-			if fallback := s.resolveOpenAICompactFallbackModel(account, requested); fallback != "" {
-				model = fallback
-			}
-		}
 		normalized, err := normalizeGPT63ResponsesRequest(mappedBody, model)
 		if err != nil {
 			if StopOpenAICompactSSEKeepaliveCommitted(c) || (c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")) {
@@ -465,11 +460,6 @@ func (s *OpenAIGatewayService) forward(ctx context.Context, c *gin.Context, acco
 	isCompactRequest := compactPath
 	requestedModel := reqModel
 	billingModel, upstreamModel := resolveOpenAIForwardMappedModels(account, requestedModel, isCompactRequest)
-	if isCompactRequest {
-		if compactModel := s.resolveOpenAICompactFallbackModel(account, requestedModel); compactModel != "" {
-			upstreamModel = compactModel
-		}
-	}
 	instructionsEmpty := requestView.InstructionsEmpty
 	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses {
 		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
