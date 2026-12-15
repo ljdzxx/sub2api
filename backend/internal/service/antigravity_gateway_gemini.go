@@ -557,11 +557,14 @@ func filterEmptyPartsFromGeminiRequest(body []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	contents, ok := payload["contents"].([]any)
-	if !ok || len(contents) == 0 {
+	if !removeEmptyGeminiContents(payload) {
 		return body, nil
 	}
+	return json.Marshal(payload)
+}
 
+func removeEmptyGeminiContents(payload map[string]any) bool {
+	contents, _ := payload["contents"].([]any)
 	filtered := make([]any, 0, len(contents))
 	modified := false
 
@@ -593,10 +596,8 @@ func filterEmptyPartsFromGeminiRequest(body []byte) ([]byte, error) {
 		filtered = append(filtered, c)
 	}
 
-	if !modified {
-		return body, nil
+	if modified {
+		payload["contents"] = filtered
 	}
-
-	payload["contents"] = filtered
-	return json.Marshal(payload)
+	return modified
 }

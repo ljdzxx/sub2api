@@ -1119,11 +1119,6 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, "Request body is empty")
 	}
 
-	// 过滤掉 parts 为空的消息（Gemini API 不接受空 parts）
-	if filteredBody, err := filterEmptyPartsFromGeminiRequest(body); err == nil {
-		body = filteredBody
-	}
-
 	switch action {
 	case "generateContent", "streamGenerateContent", "countTokens":
 		// ok
@@ -1132,13 +1127,14 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 	}
 	policy := beginGeminiUsagePolicy(c, account, originalModel)
 
-	// Some Gemini upstreams validate tool call parts strictly; ensure any `functionCall` part includes a
-	// `thoughtSignature` to avoid frequent INVALID_ARGUMENT 400s.
-	body = ensureGeminiFunctionCallThoughtSignatures(body)
-
-	mappedModel := originalModel
-	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
-		mappedModel = account.GetMappedModel(originalModel)
+	mappedModel := account.geminiNativeModel(originalModel)
+	if isGemini4NativeModel(mappedModel) {
+		body = normalizeGemini4NativeRequest(body)
+	} else {
+		if filtered, err := filterEmptyPartsFromGeminiRequest(body); err == nil {
+			body = filtered
+		}
+		body = ensureGeminiFunctionCallThoughtSignatures(body)
 	}
 	if action != "countTokens" && geminiImageGenerationDenied(c, body, originalModel, mappedModel) {
 		return nil, s.writeGoogleError(c, http.StatusBadRequest, ImageGenerationPermissionMessage())
