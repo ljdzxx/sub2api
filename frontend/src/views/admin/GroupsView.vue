@@ -370,8 +370,9 @@
             </div>
           </template>
 
-          <template #cell-status="{ value }">
+          <template #cell-status="{ row, value }">
             <span
+              v-if="authStore.isSimpleMode"
               :class="[
                 'badge',
                 value === 'active' ? 'badge-success' : 'badge-danger',
@@ -379,6 +380,29 @@
             >
               {{ t("admin.accounts.status." + value) }}
             </span>
+            <button
+              v-else
+              type="button"
+              data-testid="group-status-toggle"
+              @click="handleToggleStatus(row)"
+              :disabled="togglingStatusGroupIds.has(row.id)"
+              class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800"
+              :class="[
+                row.status === 'active'
+                  ? 'bg-primary-500 hover:bg-primary-600'
+                  : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500',
+              ]"
+              :title="
+                row.status === 'active'
+                  ? t('admin.groups.statusEnabled')
+                  : t('admin.groups.statusDisabled')
+              "
+            >
+              <span
+                class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
+                :class="[row.status === 'active' ? 'translate-x-4' : 'translate-x-0']"
+              />
+            </button>
           </template>
 
           <template #cell-actions="{ row }">
@@ -442,6 +466,17 @@
                 <Icon name="bolt" size="sm" />
                 <span class="text-xs">{{
                   t("admin.groups.rpmOverrides")
+                }}</span>
+              </button>
+              <button
+                v-if="!authStore.isSimpleMode"
+                data-testid="group-transfer-keys"
+                @click="handleTransferKeys(row)"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-emerald-600 dark:hover:bg-dark-700 dark:hover:text-emerald-400"
+              >
+                <Icon name="arrowRight" size="sm" />
+                <span class="text-xs">{{
+                  t("admin.groups.transfer")
                 }}</span>
               </button>
               <button
@@ -4316,6 +4351,14 @@
       @close="showRPMOverridesModal = false"
       @success="loadGroups"
     />
+
+    <!-- Group Transfer API Keys Modal -->
+    <GroupTransferKeysModal
+      :show="showTransferModal"
+      :source-group="transferSourceGroup"
+      @close="showTransferModal = false"
+      @success="loadGroups"
+    />
   </AppLayout>
 </template>
 
@@ -4360,6 +4403,7 @@ import Icon from "@/components/icons/Icon.vue";
 import GroupI18nField from "@/components/admin/group/GroupI18nField.vue";
 import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
 import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
+import GroupTransferKeysModal from "@/components/admin/group/GroupTransferKeysModal.vue";
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
 import ReasoningEffortPolicyFields from "@/components/admin/group/ReasoningEffortPolicyFields.vue";
 import CodexManifestAccountsField from "@/components/admin/group/CodexManifestAccountsField.vue";
@@ -4902,6 +4946,9 @@ const sortSubmitting = ref(false);
 const editingGroup = ref<AdminGroup | null>(null);
 const deletingGroup = ref<AdminGroup | null>(null);
 const duplicatingGroupIds = reactive(new Set<number>());
+const togglingStatusGroupIds = reactive(new Set<number>());
+const showTransferModal = ref(false);
+const transferSourceGroup = ref<AdminGroup | null>(null);
 const showRateMultipliersModal = ref(false);
 const rateMultipliersGroup = ref<AdminGroup | null>(null);
 const showRPMOverridesModal = ref(false);
@@ -6575,6 +6622,44 @@ const handleRateMultipliers = (group: AdminGroup) => {
 const handleRPMOverrides = (group: AdminGroup) => {
   rpmOverridesGroup.value = group;
   showRPMOverridesModal.value = true;
+};
+
+const handleTransferKeys = (group: AdminGroup) => {
+  transferSourceGroup.value = group;
+  showTransferModal.value = true;
+};
+
+const handleToggleStatus = async (group: AdminGroup) => {
+  if (togglingStatusGroupIds.has(group.id)) return;
+  const nextStatus: "active" | "inactive" =
+    group.status === "active" ? "inactive" : "active";
+  togglingStatusGroupIds.add(group.id);
+  try {
+    const updated = await adminAPI.groups.toggleStatus(group.id, nextStatus);
+    const resolvedStatus = updated?.status ?? nextStatus;
+    if (filters.status && filters.status !== resolvedStatus) {
+      await loadGroups();
+    } else {
+      const idx = groups.value.findIndex((g) => g.id === group.id);
+      if (idx !== -1) {
+        groups.value[idx] = {
+          ...groups.value[idx],
+          ...(updated || {}),
+          status: resolvedStatus,
+        };
+      }
+      if (hasVisibleCapacityColumn.value) {
+        void loadCapacitySummary();
+      }
+    }
+  } catch (error: unknown) {
+    console.error("Failed to toggle group status:", error);
+    appStore.showError(
+      extractApiErrorMessage(error, t("admin.groups.failedToToggleStatus")),
+    );
+  } finally {
+    togglingStatusGroupIds.delete(group.id);
+  }
 };
 
 const handleDuplicate = async (group: AdminGroup) => {

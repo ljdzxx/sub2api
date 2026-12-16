@@ -75,6 +75,9 @@ type AdminService interface {
 	// ReplaceUserGroup 替换用户的专属分组：授予新分组权限、迁移 Key、移除旧分组权限
 	ReplaceUserGroup(ctx context.Context, userID, oldGroupID, newGroupID int64) (*ReplaceUserGroupResult, error)
 
+	// TransferGroupAPIKeys 转移源分组下的所有 API Key 至同平台的启用中标准目标分组，并同步必要的分组权限。
+	TransferGroupAPIKeys(ctx context.Context, sourceGroupID, targetGroupID int64) (*TransferGroupAPIKeysResult, error)
+
 	// Account management
 	ListAccounts(ctx context.Context, page, pageSize int, platform, accountType, status, search string, groupID int64, privacyMode string, sortBy, sortOrder string) ([]Account, int64, error)
 	// ListAccountsForSchedulerScoreFilter 返回符合过滤条件的全部账号（不分页），
@@ -150,6 +153,7 @@ type AdminGroupOperation string
 const (
 	AdminGroupOperationBasic          AdminGroupOperation = "basic"
 	AdminGroupOperationDuplicate      AdminGroupOperation = "duplicate"
+	AdminGroupOperationTransferKeys   AdminGroupOperation = "transfer_keys"
 	AdminGroupOperationCompositeRoute AdminGroupOperation = "composite_route"
 	AdminGroupOperationMultiplier     AdminGroupOperation = "multiplier"
 	AdminGroupOperationRPMOverride    AdminGroupOperation = "rpm_override"
@@ -524,6 +528,12 @@ type AdminUpdateAPIKeyGroupIDResult struct {
 // ReplaceUserGroupResult 分组替换操作的结果
 type ReplaceUserGroupResult struct {
 	MigratedKeys int64 // 迁移的 Key 数量
+}
+
+// TransferGroupAPIKeysResult 分组批量转移 API Key 的结果
+type TransferGroupAPIKeysResult struct {
+	MigratedKeys  int64 `json:"migrated_keys"`
+	AffectedUsers int64 `json:"affected_users"`
 }
 
 // UserRPMStatus describes a user's current per-minute RPM usage.

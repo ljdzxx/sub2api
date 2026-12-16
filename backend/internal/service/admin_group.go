@@ -1603,3 +1603,213 @@ func (s *adminServiceImpl) ReplaceUserGroup(ctx context.Context, userID, oldGrou
 
 	return &ReplaceUserGroupResult{MigratedKeys: migrated}, nil
 }
+
+// TransferGroupAPIKeys 将源分组下的所有 API Key 批量转移到目标分组。
+// 目标分组必须与源分组平台一致、处于启用状态且为标准计费类型（非订阅）。
+// 若目标分组为专属分组或用户开启了公开分组限制，会自动向受影响用户授予目标分组权限；
+// 若源分组为专属标准分组，会同时移除受影响用户对源分组的授权。
+func (s *adminServiceImpl) TransferGroupAPIKeys(ctx context.Context, sourceGroupID, targetGroupID int64) (*TransferGroupAPIKeysResult, error) {
+	if err := s.ValidateSimpleModeGroupOperation(AdminGroupOperationTransferKeys); err != nil {
+		return nil, err
+	}
+	if sourceGroupID <= 0 || targetGroupID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_GROUP_ID", "source and target group IDs must be positive")
+	}
+	if sourceGroupID == targetGroupID {
+		return nil, infraerrors.BadRequest("SAME_GROUP", "source and target group must be different")
+	}
+
+	sourceGroup, err := s.groupRepo.GetByID(ctx, sourceGroupID)
+	if err != nil {
+		return nil, err
+	}
+	targetGroup, err := s.groupRepo.GetByID(ctx, targetGroupID)
+	if err != nil {
+		return nil, err
+	}
+
+	if targetGroup.Status != StatusActive {
+		return nil, infraerrors.BadRequest("GROUP_NOT_ACTIVE", "target group is not active")
+	}
+	if targetGroup.IsSubscriptionType() {
+		return nil, infraerrors.BadRequest("GROUP_IS_SUBSCRIPTION", "subscription groups are not supported as transfer target")
+	}
+	if NormalizeGroupPlatform(sourceGroup.Platform) != NormalizeGroupPlatform(targetGroup.Platform) {
+		return nil, infraerrors.BadRequest("GROUP_PLATFORM_MISMATCH", "target group platform must match source group platform")
+	}
+
+	removeSourceAllowed := sourceGroup.IsExclusive && !sourceGroup.IsSubscriptionType()
+	grantTargetToAll := targetGroup.IsExclusive
+
+	var migratedKeys []string
+	var affectedUserIDs []int64
+	var migratedCount int64
+
+	if transferrer, ok := s.apiKeyRepo.(groupAPIKeyBatchTransferrer); ok {
+		migratedKeys, affectedUserIDs, migratedCount, err = transferrer.TransferGroupAPIKeys(
+			ctx,
+			sourceGroupID,
+			targetGroupID,
+			removeSourceAllowed,
+			grantTargetToAll,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("transfer group api keys: %w", err)
+		}
+	} else {
+		migratedKeys, affectedUserIDs, migratedCount, err = s.transferGroupAPIKeysFallback(
+			ctx,
+			sourceGroupID,
+			targetGroupID,
+			removeSourceAllowed,
+			grantTargetToAll,
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if s.authCacheInvalidator != nil {
+		if len(affectedUserIDs) > 0 && (removeSourceAllowed || grantTargetToAll) {
+			// allowed_groups 发生变更时按用户失效该用户全部 Key 的缓存快照
+			invalidatedKeys := make(map[string]struct{}, len(migratedKeys))
+			for _, uid := range affectedUserIDs {
+				userKeys, keyErr := s.apiKeyRepo.ListKeysByUserID(ctx, uid)
+				if keyErr == nil {
+					for _, k := range userKeys {
+						if k == "" {
+							continue
+						}
+						if _, seen := invalidatedKeys[k]; seen {
+							continue
+						}
+						invalidatedKeys[k] = struct{}{}
+						s.authCacheInvalidator.InvalidateAuthCacheByKey(ctx, k)
+					}
+				}
+			}
+			for _, k := range migratedKeys {
+				if k == "" {
+					continue
+				}
+				if _, seen := invalidatedKeys[k]; !seen {
+					invalidatedKeys[k] = struct{}{}
+					s.authCacheInvalidator.InvalidateAuthCacheByKey(ctx, k)
+				}
+			}
+		} else {
+			for _, k := range migratedKeys {
+				if k != "" {
+					s.authCacheInvalidator.InvalidateAuthCacheByKey(ctx, k)
+				}
+			}
+		}
+	}
+
+	return &TransferGroupAPIKeysResult{
+		MigratedKeys:  migratedCount,
+		AffectedUsers: int64(len(affectedUserIDs)),
+	}, nil
+}
+
+func (s *adminServiceImpl) transferGroupAPIKeysFallback(
+	ctx context.Context,
+	sourceGroupID, targetGroupID int64,
+	removeSourceAllowed bool,
+	grantTargetToAll bool,
+) ([]string, []int64, int64, error) {
+	opCtx := ctx
+	var tx *dbent.Tx
+	if s.entClient != nil {
+		var txErr error
+		tx, txErr = s.entClient.Tx(ctx)
+		if txErr != nil {
+			return nil, nil, 0, fmt.Errorf("begin transaction: %w", txErr)
+		}
+		defer func() { _ = tx.Rollback() }()
+		opCtx = dbent.NewTxContext(ctx, tx)
+	}
+
+	var allKeys []APIKey
+	const pageSize = 500
+	for page := 1; ; page++ {
+		items, pageRes, err := s.apiKeyRepo.ListByGroupID(opCtx, sourceGroupID, pagination.PaginationParams{Page: page, PageSize: pageSize})
+		if err != nil {
+			return nil, nil, 0, fmt.Errorf("list group api keys: %w", err)
+		}
+		allKeys = append(allKeys, items...)
+		if len(items) == 0 || pageRes == nil || int64(len(allKeys)) >= pageRes.Total {
+			break
+		}
+	}
+	if len(allKeys) == 0 {
+		if tx != nil {
+			if err := tx.Commit(); err != nil {
+				return nil, nil, 0, fmt.Errorf("commit transaction: %w", err)
+			}
+		}
+		return nil, nil, 0, nil
+	}
+
+	keyStrings := make([]string, 0, len(allKeys))
+	userIDSet := make(map[int64]struct{}, len(allKeys))
+	grantUserSet := make(map[int64]struct{}, len(allKeys))
+	for i := range allKeys {
+		if allKeys[i].Key != "" {
+			keyStrings = append(keyStrings, allKeys[i].Key)
+		}
+		uid := allKeys[i].UserID
+		userIDSet[uid] = struct{}{}
+		if grantTargetToAll {
+			grantUserSet[uid] = struct{}{}
+		} else if allKeys[i].User != nil {
+			if allKeys[i].User.RestrictPublicGroups {
+				grantUserSet[uid] = struct{}{}
+			}
+		} else if s.userRepo != nil {
+			u, err := s.userRepo.GetByID(opCtx, uid)
+			if err != nil {
+				return nil, nil, 0, fmt.Errorf("get user %d: %w", uid, err)
+			}
+			if u != nil && u.RestrictPublicGroups {
+				grantUserSet[uid] = struct{}{}
+			}
+		}
+	}
+
+	affectedUsers := make([]int64, 0, len(userIDSet))
+	for uid := range userIDSet {
+		affectedUsers = append(affectedUsers, uid)
+	}
+
+	for uid := range grantUserSet {
+		if err := s.userRepo.AddGroupToAllowedGroups(opCtx, uid, targetGroupID); err != nil {
+			return nil, nil, 0, fmt.Errorf("add target group to allowed groups: %w", err)
+		}
+	}
+
+	var migratedTotal int64
+	for _, uid := range affectedUsers {
+		n, err := s.apiKeyRepo.UpdateGroupIDByUserAndGroup(opCtx, uid, sourceGroupID, targetGroupID)
+		if err != nil {
+			return nil, nil, 0, fmt.Errorf("migrate user %d api keys: %w", uid, err)
+		}
+		migratedTotal += n
+	}
+
+	if removeSourceAllowed {
+		for _, uid := range affectedUsers {
+			if err := s.userRepo.RemoveGroupFromUserAllowedGroups(opCtx, uid, sourceGroupID); err != nil {
+				return nil, nil, 0, fmt.Errorf("remove source group from allowed groups: %w", err)
+			}
+		}
+	}
+
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return nil, nil, 0, fmt.Errorf("commit transaction: %w", err)
+		}
+	}
+
+	return keyStrings, affectedUsers, migratedTotal, nil
+}

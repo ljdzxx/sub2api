@@ -138,6 +138,16 @@ type apiKeyAllByUserIDLister interface {
 	ListAllByUserID(ctx context.Context, userID int64, filters APIKeyListFilters) ([]APIKey, error)
 }
 
+// groupAPIKeyBatchTransferrer 是 APIKeyRepository 的可选能力接口，用于分组级批量转移 API Key。
+type groupAPIKeyBatchTransferrer interface {
+	TransferGroupAPIKeys(
+		ctx context.Context,
+		sourceGroupID, targetGroupID int64,
+		removeSourceAllowedGroup bool,
+		grantTargetToAllOwners bool,
+	) (keys []string, affectedUserIDs []int64, migratedCount int64, err error)
+}
+
 // APIKeyRateLimitData holds rate limit usage and window state for an API key.
 type APIKeyRateLimitData struct {
 	// QuotaUsed 是总额度已用量（quota_used）。

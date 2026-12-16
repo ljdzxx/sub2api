@@ -278,6 +278,28 @@ export async function getGroupApiKeys(
   return data
 }
 
+export interface TransferGroupApiKeysResponse {
+  migrated_keys: number
+  affected_users: number
+}
+
+/**
+ * Transfer all API keys in a group to a target group
+ * @param id - Source group ID
+ * @param targetGroupId - Target group ID
+ * @returns Migration summary
+ */
+export async function transferApiKeys(
+  id: number,
+  targetGroupId: number
+): Promise<TransferGroupApiKeysResponse> {
+  const { data } = await apiClient.post<TransferGroupApiKeysResponse>(
+    `/admin/groups/${id}/transfer-api-keys`,
+    { target_group_id: targetGroupId }
+  )
+  return data
+}
+
 export async function listCompositeRoutes(id: number): Promise<CompositeModelRoute[]> {
   const { data } = await apiClient.get<CompositeModelRoute[]>(`/admin/groups/${id}/composite-routes`)
   return data
@@ -485,6 +507,7 @@ export const groupsAPI = {
   toggleStatus,
   getStats,
   getGroupApiKeys,
+  transferApiKeys,
   listCompositeRoutes,
   createCompositeRoute,
   updateCompositeRoute,

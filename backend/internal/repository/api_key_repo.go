@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/schema/mixins"
 	"github.com/Wei-Shaw/sub2api/ent/user"
+	"github.com/Wei-Shaw/sub2api/ent/userallowedgroup"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
 
@@ -745,6 +747,120 @@ func (r *apiKeyRepository) UpdateGroupIDByUserAndGroup(ctx context.Context, user
 		SetGroupID(newGroupID).
 		Save(ctx)
 	return int64(n), err
+}
+
+// TransferGroupAPIKeys 将 sourceGroupID 下的所有未删除 API Key 迁移到 targetGroupID，
+// 并返回被迁移 Key 的原始凭证列表与所属用户 ID 列表（去重且升序），同时按需同步专属/受限用户的分组授权。
+func (r *apiKeyRepository) TransferGroupAPIKeys(
+	ctx context.Context,
+	sourceGroupID, targetGroupID int64,
+	removeSourceAllowedGroup bool,
+	grantTargetToAllOwners bool,
+) ([]string, []int64, int64, error) {
+	if sourceGroupID <= 0 || targetGroupID <= 0 || sourceGroupID == targetGroupID {
+		return nil, nil, 0, nil
+	}
+
+	var txClient *dbent.Client
+	txCtx := ctx
+	var ownedTx *dbent.Tx
+	if existingTx := dbent.TxFromContext(ctx); existingTx != nil {
+		txClient = existingTx.Client()
+	} else {
+		tx, err := r.client.Tx(ctx)
+		switch {
+		case errors.Is(err, dbent.ErrTxStarted):
+			txClient = r.client
+		case err != nil:
+			return nil, nil, 0, err
+		default:
+			ownedTx = tx
+			defer func() { _ = ownedTx.Rollback() }()
+			txClient = tx.Client()
+			txCtx = dbent.NewTxContext(ctx, tx)
+		}
+	}
+
+	rows, err := txClient.APIKey.Query().
+		Where(apikey.GroupIDEQ(sourceGroupID), apikey.DeletedAtIsNil()).
+		WithUser().
+		All(txCtx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	if len(rows) == 0 {
+		if ownedTx != nil {
+			if err := ownedTx.Commit(); err != nil {
+				return nil, nil, 0, err
+			}
+		}
+		return nil, nil, 0, nil
+	}
+
+	keys := make([]string, 0, len(rows))
+	ownerSet := make(map[int64]struct{}, len(rows))
+	grantSet := make(map[int64]struct{}, len(rows))
+	keyIDs := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		keyIDs = append(keyIDs, row.ID)
+		if row.Key != "" {
+			keys = append(keys, row.Key)
+		}
+		ownerSet[row.UserID] = struct{}{}
+		if grantTargetToAllOwners || (row.Edges.User != nil && row.Edges.User.RestrictPublicGroups) {
+			grantSet[row.UserID] = struct{}{}
+		}
+	}
+
+	ownerIDs := make([]int64, 0, len(ownerSet))
+	for uid := range ownerSet {
+		ownerIDs = append(ownerIDs, uid)
+	}
+	sort.Slice(ownerIDs, func(i, j int) bool { return ownerIDs[i] < ownerIDs[j] })
+
+	if len(grantSet) > 0 {
+		grantUserIDs := make([]int64, 0, len(grantSet))
+		for uid := range grantSet {
+			grantUserIDs = append(grantUserIDs, uid)
+		}
+		sort.Slice(grantUserIDs, func(i, j int) bool { return grantUserIDs[i] < grantUserIDs[j] })
+
+		creates := make([]*dbent.UserAllowedGroupCreate, 0, len(grantUserIDs))
+		for _, uid := range grantUserIDs {
+			creates = append(creates, txClient.UserAllowedGroup.Create().SetUserID(uid).SetGroupID(targetGroupID))
+		}
+		if err := txClient.UserAllowedGroup.
+			CreateBulk(creates...).
+			OnConflictColumns(userallowedgroup.FieldUserID, userallowedgroup.FieldGroupID).
+			DoNothing().
+			Exec(txCtx); err != nil && !isSQLNoRowsError(err) {
+			return nil, nil, 0, err
+		}
+	}
+
+	migrated, err := txClient.APIKey.Update().
+		Where(apikey.IDIn(keyIDs...), apikey.GroupIDEQ(sourceGroupID), apikey.DeletedAtIsNil()).
+		SetGroupID(targetGroupID).
+		Save(txCtx)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
+	if removeSourceAllowedGroup && len(ownerIDs) > 0 {
+		if _, err := txClient.UserAllowedGroup.Delete().
+			Where(userallowedgroup.GroupIDEQ(sourceGroupID), userallowedgroup.UserIDIn(ownerIDs...)).
+			Exec(txCtx); err != nil {
+			return nil, nil, 0, err
+		}
+	}
+
+	if ownedTx != nil {
+		if err := ownedTx.Commit(); err != nil {
+			return nil, nil, 0, err
+		}
+	}
+
+	return keys, ownerIDs, int64(migrated), nil
 }
 
 // CountByGroupID 获取分组的 API Key 数量

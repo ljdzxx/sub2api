@@ -25,6 +25,7 @@ func newSimpleModeGroupRouter(svc *stubAdminService) *gin.Engine {
 	r.GET("/groups/:id", h.GetByID)
 	r.GET("/groups/:id/stats", h.GetStats)
 	r.GET("/groups/:id/api-keys", h.GetGroupAPIKeys)
+	r.POST("/groups/:id/transfer-api-keys", h.TransferGroupAPIKeys)
 	r.GET("/groups/:id/model-allowlist-candidates", h.GetGroupModelAllowlistCandidates)
 	r.POST("/groups", h.Create)
 	r.PUT("/groups/:id", h.Update)
@@ -288,6 +289,7 @@ func TestGroupHandlerSimpleModeBlocksAdvancedOperations(t *testing.T) {
 		{http.MethodDelete, "/groups/1/rpm-overrides", ""},
 		{http.MethodGet, "/groups/1/stats", ""},
 		{http.MethodGet, "/groups/1/api-keys", ""},
+		{http.MethodPost, "/groups/1/transfer-api-keys", `{"target_group_id":2}`},
 		{http.MethodGet, "/groups/live-capability", ""},
 		{http.MethodGet, "/groups/usage-summary", ""},
 		{http.MethodGet, "/groups/capacity-summary", ""},

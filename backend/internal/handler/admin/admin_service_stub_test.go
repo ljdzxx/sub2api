@@ -830,6 +830,10 @@ func (s *stubAdminService) ReplaceUserGroup(ctx context.Context, userID, oldGrou
 	return &service.ReplaceUserGroupResult{MigratedKeys: 0}, nil
 }
 
+func (s *stubAdminService) TransferGroupAPIKeys(ctx context.Context, sourceGroupID, targetGroupID int64) (*service.TransferGroupAPIKeysResult, error) {
+	return &service.TransferGroupAPIKeysResult{MigratedKeys: 0, AffectedUsers: 0}, nil
+}
+
 func (s *stubAdminService) RevertAccountProxyFallback(ctx context.Context, id int64) error {
 	return nil
 }

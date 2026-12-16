@@ -1025,6 +1025,40 @@ func (h *GroupHandler) GetGroupAPIKeys(c *gin.Context) {
 	response.Paginated(c, outKeys, total, page, pageSize)
 }
 
+// TransferGroupAPIKeysRequest represents a batch API key transfer request from one group to another.
+type TransferGroupAPIKeysRequest struct {
+	TargetGroupID int64 `json:"target_group_id" binding:"required"`
+}
+
+// TransferGroupAPIKeys handles migrating all API keys in a group to a target group.
+// POST /api/v1/admin/groups/:id/transfer-api-keys
+func (h *GroupHandler) TransferGroupAPIKeys(c *gin.Context) {
+	if h.rejectUnsupportedSimpleModeOperation(c, simpleModeGroupOperation(service.AdminGroupOperationTransferKeys)) {
+		return
+	}
+	sourceGroupID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+
+	var req TransferGroupAPIKeysRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if req.TargetGroupID <= 0 {
+		response.BadRequest(c, "Invalid target_group_id")
+		return
+	}
+
+	result, err := h.adminService.TransferGroupAPIKeys(c.Request.Context(), sourceGroupID, req.TargetGroupID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // GetGroupRateMultipliers handles getting rate multipliers for users in a group
 // GET /api/v1/admin/groups/:id/rate-multipliers
 func (h *GroupHandler) GetGroupRateMultipliers(c *gin.Context) {
