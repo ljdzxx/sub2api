@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -262,7 +263,11 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				return
 			default:
 				if fs.LastFailoverErr != nil {
-					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
+					failoverPlatform := fs.LastFailoverPlatform
+					if failoverPlatform == "" {
+						failoverPlatform = groupPlatform
+					}
+					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, failoverPlatform, streamStarted)
 				} else if lastPolicyFailure.denied() {
 					streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
 						if streamStarted {
@@ -272,10 +277,14 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 						h.chatCompletionsErrorResponse(cc, status, code, message)
 					}
 					respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, streamAwareWrite)
-				} else if streamStarted {
-					h.handleStreamingAwareError(c, http.StatusBadGateway, "server_error", "All available accounts exhausted", true)
 				} else {
-					h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "server_error", "All available accounts exhausted")
+					status, errType, errMsg := h.mapUpstreamError(http.StatusBadGateway)
+					service.SetOpsUpstreamError(c, http.StatusBadGateway, errMsg, "")
+					if streamStarted {
+						h.handleStreamingAwareError(c, status, errType, errMsg, true)
+					} else {
+						h.chatCompletionsErrorResponse(c, status, errType, errMsg)
+					}
 				}
 				return
 			}
@@ -559,7 +568,7 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {
 				if c.Writer.Size() != writerSizeBeforeForward {
-					h.handleCCFailoverExhausted(c, failoverErr, true)
+					h.handleCCFailoverExhausted(c, failoverErr, account.Platform, true)
 					return
 				}
 				action := fs.HandleFailoverError(c.Request.Context(), h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
@@ -567,7 +576,11 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 				case FailoverContinue:
 					continue
 				case FailoverExhausted:
-					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
+					failoverPlatform := fs.LastFailoverPlatform
+					if failoverPlatform == "" {
+						failoverPlatform = account.Platform
+					}
+					h.handleCCFailoverExhausted(c, fs.LastFailoverErr, failoverPlatform, streamStarted)
 					return
 				case FailoverCanceled:
 					failoverClientGone(c)
@@ -617,34 +630,87 @@ func (h *GatewayHandler) chatCompletionsErrorResponse(c *gin.Context, status int
 }
 
 // handleCCFailoverExhausted writes a failover-exhausted error in CC format.
-func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
-	if streamStarted {
+func (h *GatewayHandler) handleCCFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
+	writeErr := func(status int, errType, message string) {
+		if streamStarted {
+			if c == nil || c.Writer == nil || c.Writer.Size() <= 0 || gatewayStreamHasOnlyHeartbeats(c) {
+				service.MarkOpsStreamError(c, errType, message, status)
+				if c != nil && c.Writer != nil {
+					flusher, ok := c.Writer.(http.Flusher)
+					if ok {
+						errorEvent := `data: {"error":{"type":` + strconv.Quote(errType) + `,"message":` + strconv.Quote(message) + `}}` + "\n\n"
+						if _, err := fmt.Fprint(c.Writer, errorEvent); err != nil {
+							_ = c.Error(err)
+						}
+						flusher.Flush()
+					}
+				}
+			} else if _, exists := service.GetOpsStreamError(c); !exists {
+				service.MarkOpsStreamError(c, errType, message, status)
+			}
+			return
+		}
+		h.chatCompletionsErrorResponse(c, status, errType, message)
+	}
+
+	if lastErr == nil {
+		status, errType, errMsg := h.mapUpstreamError(http.StatusBadGateway)
+		service.SetOpsUpstreamError(c, http.StatusBadGateway, errMsg, "")
+		writeErr(status, errType, errMsg)
 		return
 	}
-	if lastErr != nil {
-		applyRateLimitRetryAfter(c, lastErr, h.cfg)
-	}
-	if lastErr != nil && lastErr.IsCredentialFailure() {
+
+	applyRateLimitRetryAfter(c, lastErr, h.cfg)
+
+	if lastErr.IsCredentialFailure() {
 		status, message := credentialFailoverClientResponse(lastErr)
-		h.chatCompletionsErrorResponse(c, status, "server_error", message)
+		writeErr(status, "server_error", message)
 		return
 	}
-	if lastErr != nil && lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {
+	if lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {
 		status := lastErr.ClientStatusCode
 		if status <= 0 {
 			status = http.StatusServiceUnavailable
 		}
-		h.chatCompletionsErrorResponse(c, status, "server_error", lastErr.ClientMessage)
+		writeErr(status, "server_error", lastErr.ClientMessage)
 		return
 	}
-	statusCode := http.StatusBadGateway
-	if lastErr != nil && lastErr.StatusCode > 0 {
-		statusCode = lastErr.StatusCode
-	}
-	if lastErr != nil && service.IsOpenAISilentRefusalErrorBody(lastErr.ResponseBody) {
+
+	statusCode := lastErr.StatusCode
+	responseBody := lastErr.ResponseBody
+	if service.IsOpenAISilentRefusalErrorBody(responseBody) {
 		service.SetOpsUpstreamError(c, statusCode, service.OpenAISilentRefusalClientMessage(), "")
-		h.chatCompletionsErrorResponse(c, http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage())
+		writeErr(http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage())
 		return
 	}
-	h.chatCompletionsErrorResponse(c, statusCode, "server_error", "All available accounts exhausted")
+
+	// 先检查透传规则
+	if h.errorPassthroughService != nil && len(responseBody) > 0 {
+		if rule := h.errorPassthroughService.MatchRule(platform, statusCode, responseBody); rule != nil {
+			respCode := statusCode
+			if !rule.PassthroughCode && rule.ResponseCode != nil {
+				respCode = *rule.ResponseCode
+			}
+
+			msg := service.ExtractUpstreamErrorMessage(responseBody)
+			if !rule.PassthroughBody && rule.CustomMessage != nil {
+				msg = *rule.CustomMessage
+			}
+
+			if rule.SkipMonitoring {
+				c.Set(service.OpsSkipPassthroughKey, true)
+			}
+
+			writeErr(respCode, "upstream_error", msg)
+			return
+		}
+	}
+
+	// 记录原始上游状态码，以便 ops 错误日志捕获真实的上游错误
+	upstreamMsg := service.ExtractUpstreamErrorMessage(responseBody)
+	service.SetOpsUpstreamError(c, statusCode, upstreamMsg, "")
+
+	// 使用默认的错误映射
+	status, errType, errMsg := h.mapUpstreamError(statusCode)
+	writeErr(status, errType, errMsg)
 }

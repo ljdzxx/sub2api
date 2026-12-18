@@ -292,7 +292,11 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				return
 			default:
 				if fs.LastFailoverErr != nil {
-					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
+					failoverPlatform := fs.LastFailoverPlatform
+					if failoverPlatform == "" {
+						failoverPlatform = groupPlatform
+					}
+					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, failoverPlatform, streamStarted)
 				} else if lastPolicyFailure.denied() {
 					streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
 						if streamStarted {
@@ -302,10 +306,14 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 						h.responsesErrorResponse(cc, status, code, message)
 					}
 					respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, streamAwareWrite)
-				} else if streamStarted {
-					h.handleStreamingAwareError(c, http.StatusBadGateway, "server_error", "All available accounts exhausted", true)
 				} else {
-					h.responsesErrorResponse(c, http.StatusBadGateway, "server_error", "All available accounts exhausted")
+					status, errType, errMsg := h.mapUpstreamError(http.StatusBadGateway)
+					service.SetOpsUpstreamError(c, http.StatusBadGateway, errMsg, "")
+					if streamStarted {
+						h.handleStreamingAwareError(c, status, errType, errMsg, true)
+					} else {
+						h.responsesErrorResponse(c, status, errType, errMsg)
+					}
 				}
 				return
 			}
@@ -620,7 +628,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			if errors.As(err, &failoverErr) {
 				// Can't failover if streaming content already sent
 				if c.Writer.Size() != writerSizeBeforeForward {
-					h.handleResponsesFailoverExhausted(c, failoverErr, true)
+					h.handleResponsesFailoverExhausted(c, failoverErr, account.Platform, true)
 					return
 				}
 				action := fs.HandleFailoverError(requestCtx, h.gatewayService, account.ID, account.Platform, account.GetPoolModeRetryCount(), failoverErr)
@@ -628,7 +636,11 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 				case FailoverContinue:
 					continue
 				case FailoverExhausted:
-					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, streamStarted)
+					failoverPlatform := fs.LastFailoverPlatform
+					if failoverPlatform == "" {
+						failoverPlatform = account.Platform
+					}
+					h.handleResponsesFailoverExhausted(c, fs.LastFailoverErr, failoverPlatform, streamStarted)
 					return
 				case FailoverCanceled:
 					failoverClientGone(c)
@@ -680,39 +692,84 @@ func (h *GatewayHandler) responsesErrorResponse(c *gin.Context, status int, code
 }
 
 // handleResponsesFailoverExhausted writes a failover-exhausted error in Responses format.
-func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, streamStarted bool) {
-	if lastErr != nil {
-		applyRateLimitRetryAfter(c, lastErr, h.cfg)
+func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastErr *service.UpstreamFailoverError, platform string, streamStarted bool) {
+	writeErr := func(status int, code, message string) {
+		if streamStarted {
+			// A slot-wait heartbeat commits HTTP 200 before any upstream response.
+			// In that case a terminal frame is still required; once any semantic or
+			// official terminal bytes exist, preserve them without appending a second
+			// generic response.failed.
+			if c == nil || c.Writer == nil || c.Writer.Size() <= 0 || gatewayStreamHasOnlyHeartbeats(c) {
+				service.MarkOpsStreamError(c, code, message, status)
+				if c != nil && c.Writer != nil {
+					writeResponsesFailedSSE(c, code, "", message)
+				}
+			} else if _, exists := service.GetOpsStreamError(c); !exists {
+				service.MarkOpsStreamError(c, code, message, status)
+			}
+			return
+		}
+		h.responsesErrorResponse(c, status, code, message)
 	}
-	statusCode := http.StatusBadGateway
-	if lastErr != nil && lastErr.StatusCode > 0 {
-		statusCode = lastErr.StatusCode
+
+	if lastErr == nil {
+		status, code, message := h.mapUpstreamError(http.StatusBadGateway)
+		service.SetOpsUpstreamError(c, http.StatusBadGateway, message, "")
+		writeErr(status, code, message)
+		return
 	}
-	status, code, message := statusCode, "server_error", "All available accounts exhausted"
-	if lastErr != nil && lastErr.IsCredentialFailure() {
-		status, message = credentialFailoverClientResponse(lastErr)
-	} else if lastErr != nil && lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {
-		status = lastErr.ClientStatusCode
+
+	applyRateLimitRetryAfter(c, lastErr, h.cfg)
+
+	if lastErr.IsCredentialFailure() {
+		status, message := credentialFailoverClientResponse(lastErr)
+		writeErr(status, "server_error", message)
+		return
+	}
+	if lastErr.IsOpenAICapacityShed() && strings.TrimSpace(lastErr.ClientMessage) != "" {
+		status := lastErr.ClientStatusCode
 		if status <= 0 {
 			status = http.StatusServiceUnavailable
 		}
-		message = lastErr.ClientMessage
-	} else if lastErr != nil && service.IsOpenAISilentRefusalErrorBody(lastErr.ResponseBody) {
-		service.SetOpsUpstreamError(c, statusCode, service.OpenAISilentRefusalClientMessage(), "")
-		status, code, message = http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage()
-	} else if lastErr != nil && statusCode == http.StatusTooManyRequests {
-		status, code, message = http.StatusTooManyRequests, "rate_limit_error", "All available accounts are currently rate-limited. Please retry later."
-	}
-	if streamStarted {
-		// A slot-wait heartbeat commits HTTP 200 before any upstream response.
-		// In that case a terminal frame is still required; once any semantic or
-		// official terminal bytes exist, preserve them without appending a second
-		// generic response.failed.
-		service.MarkOpsStreamError(c, code, message, status)
-		if c != nil && c.Writer != nil && (c.Writer.Size() <= 0 || gatewayStreamHasOnlyHeartbeats(c)) {
-			writeResponsesFailedSSE(c, code, "", message)
-		}
+		writeErr(status, "server_error", lastErr.ClientMessage)
 		return
 	}
-	h.responsesErrorResponse(c, status, code, message)
+
+	statusCode := lastErr.StatusCode
+	responseBody := lastErr.ResponseBody
+	if service.IsOpenAISilentRefusalErrorBody(responseBody) {
+		service.SetOpsUpstreamError(c, statusCode, service.OpenAISilentRefusalClientMessage(), "")
+		writeErr(http.StatusBadGateway, "upstream_error", service.OpenAISilentRefusalClientMessage())
+		return
+	}
+
+	// 先检查透传规则
+	if h.errorPassthroughService != nil && len(responseBody) > 0 {
+		if rule := h.errorPassthroughService.MatchRule(platform, statusCode, responseBody); rule != nil {
+			respCode := statusCode
+			if !rule.PassthroughCode && rule.ResponseCode != nil {
+				respCode = *rule.ResponseCode
+			}
+
+			msg := service.ExtractUpstreamErrorMessage(responseBody)
+			if !rule.PassthroughBody && rule.CustomMessage != nil {
+				msg = *rule.CustomMessage
+			}
+
+			if rule.SkipMonitoring {
+				c.Set(service.OpsSkipPassthroughKey, true)
+			}
+
+			writeErr(respCode, "upstream_error", msg)
+			return
+		}
+	}
+
+	// 记录原始上游状态码，以便 ops 错误日志捕获真实的上游错误
+	upstreamMsg := service.ExtractUpstreamErrorMessage(responseBody)
+	service.SetOpsUpstreamError(c, statusCode, upstreamMsg, "")
+
+	// 使用默认的错误映射
+	status, code, message := h.mapUpstreamError(statusCode)
+	writeErr(status, code, message)
 }
