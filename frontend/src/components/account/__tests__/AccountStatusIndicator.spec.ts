@@ -103,7 +103,10 @@ describe('AccountStatusIndicator', () => {
   })
 
   it.each([
-    'claude-fable-5-2', 'claude-mythos-5-2'
+    'claude-fable-5-2',
+    'claude-mythos-5-2',
+    'claude-opus-5-6',
+    'claude-sonnet-5-6'
   ])('shows the full rate-limited model %s', (model) => {
     const wrapper = mount(AccountStatusIndicator, {
       props: {

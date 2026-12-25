@@ -17,6 +17,7 @@ func SafetyPolicyErrorCodes() []string {
 		"image_content_policy_violation", "moderation_blocked", "content_policy_violation",
 		"content_policy", "content_filter",
 		"cyber_policy_session_blocked", "session_blocked_by_cyber_policy",
+		ContentModerationActionClaudeSafeguard,
 	}
 }
 
