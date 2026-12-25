@@ -109,7 +109,7 @@ func TestEnsureBootstrapSecretsConfiguredSecretTooShort(t *testing.T) {
 	require.Contains(t, err.Error(), "at least 32 bytes")
 }
 
-func TestEnsureBootstrapSecretsConfiguredSecretDuplicateIgnored(t *testing.T) {
+func TestEnsureBootstrapSecretsConfiguredSecretRotatesPersistedValue(t *testing.T) {
 	client := newSecuritySecretTestClient(t)
 	_, err := client.SecuritySecret.Create().
 		SetKey(securitySecretKeyJWT).
@@ -123,8 +123,8 @@ func TestEnsureBootstrapSecretsConfiguredSecretDuplicateIgnored(t *testing.T) {
 
 	stored, err := client.SecuritySecret.Query().Where(securitysecret.KeyEQ(securitySecretKeyJWT)).Only(context.Background())
 	require.NoError(t, err)
-	require.Equal(t, "existing-jwt-secret-32bytes-long!!!!", stored.Value)
-	require.Equal(t, "existing-jwt-secret-32bytes-long!!!!", cfg.JWT.Secret)
+	require.Equal(t, "another-configured-jwt-secret-32!!!!", stored.Value)
+	require.Equal(t, "another-configured-jwt-secret-32!!!!", cfg.JWT.Secret)
 }
 
 func TestGetOrCreateGeneratedSecuritySecretTrimmedExistingValue(t *testing.T) {

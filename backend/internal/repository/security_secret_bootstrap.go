@@ -34,14 +34,13 @@ func ensureBootstrapSecrets(ctx context.Context, client *ent.Client, cfg *config
 
 	cfg.JWT.Secret = strings.TrimSpace(cfg.JWT.Secret)
 	if cfg.JWT.Secret != "" {
-		storedSecret, err := createSecuritySecretIfAbsent(ctx, client, securitySecretKeyJWT, cfg.JWT.Secret)
+		rotated, err := upsertSecuritySecret(ctx, client, securitySecretKeyJWT, cfg.JWT.Secret)
 		if err != nil {
 			return fmt.Errorf("persist jwt secret: %w", err)
 		}
-		if storedSecret != cfg.JWT.Secret {
-			log.Println("Warning: configured JWT secret mismatches persisted value; using persisted secret for cross-instance consistency.")
+		if rotated {
+			log.Println("Updated persisted JWT secret in security_secrets to match configured JWT secret.")
 		}
-		cfg.JWT.Secret = storedSecret
 		return nil
 	}
 
@@ -95,6 +94,35 @@ func getOrCreateGeneratedSecuritySecret(ctx context.Context, client *ent.Client,
 		return "", false, fmt.Errorf("stored secret %q must be at least 32 bytes", key)
 	}
 	return value, value == generated, nil
+}
+
+func upsertSecuritySecret(ctx context.Context, client *ent.Client, key, value string) (bool, error) {
+	value = strings.TrimSpace(value)
+	if len([]byte(value)) < 32 {
+		return false, fmt.Errorf("secret %q must be at least 32 bytes", key)
+	}
+
+	var previousValue string
+	existing, err := client.SecuritySecret.Query().Where(securitysecret.KeyEQ(key)).Only(ctx)
+	if err == nil {
+		previousValue = strings.TrimSpace(existing.Value)
+		if previousValue == value {
+			return false, nil
+		}
+	} else if !isSecretNotFoundError(err) {
+		return false, err
+	}
+
+	if err := client.SecuritySecret.Create().
+		SetKey(key).
+		SetValue(value).
+		OnConflictColumns(securitysecret.FieldKey).
+		UpdateNewValues().
+		Exec(ctx); err != nil {
+		return false, err
+	}
+
+	return previousValue != "" && previousValue != value, nil
 }
 
 func createSecuritySecretIfAbsent(ctx context.Context, client *ent.Client, key, value string) (string, error) {
