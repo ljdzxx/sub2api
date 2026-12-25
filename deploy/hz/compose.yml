@@ -13,6 +13,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
       - "localhost-sub2:172.17.0.1"
+      - "localhost-litepay:172.17.0.1"
     networks:
       - postgres
     volumes:
