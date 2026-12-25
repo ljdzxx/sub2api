@@ -30,6 +30,13 @@ vendor/
 backend/.gocache/
 
 # ===================
+# Python 缓存 / 字节码
+# ===================
+__pycache__/
+*.py[codz]
+*$py.class
+
+# ===================
 # Node.js / Vue 前端
 # ===================
 node_modules/
@@ -85,6 +92,7 @@ temp/
 *.temp
 *.log
 *.bak
+*.stackdump
 .cache/
 .dev/
 .serena/
